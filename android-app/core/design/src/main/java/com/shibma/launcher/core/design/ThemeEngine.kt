@@ -8,7 +8,6 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import androidx.annotation.ColorInt
-import androidx.core.graphics.ColorUtils
 import org.json.JSONObject
 
 enum class GlassProfileMode(val displayName: String) {
@@ -76,7 +75,7 @@ data class GlassConfig(
     val ambientGlow: Float = 0.65f,
     val highlightSpeed: Float = 1.0f,
     val cornerIllumination: Float = 0.90f,
-    @ColorInt val glassTintColor: Int = Color.argb(68, 16, 22, 36),
+    @ColorInt val glassTintColor: Int = 0x44101624,
     val adaptiveWallpaperTint: Boolean = true
 )
 
@@ -152,7 +151,7 @@ data class ThemeConfig(
                     ambientGlow = g.optDouble("ambientGlow", 0.65).toFloat().coerceIn(0f, 1.5f),
                     highlightSpeed = g.optDouble("highlightSpeed", 1.0).toFloat().coerceIn(0f, 2f),
                     cornerIllumination = g.optDouble("cornerIllumination", 0.90).toFloat().coerceIn(0f, 1.5f),
-                    glassTintColor = g.optInt("glassTintColor", Color.argb(68, 16, 22, 36)),
+                    glassTintColor = g.optInt("glassTintColor", 0x44101624),
                     adaptiveWallpaperTint = g.optBoolean("adaptiveWallpaperTint", true)
                 )
             } else {
@@ -192,13 +191,16 @@ data class ThemeTokens(
     @ColorInt val secondaryTextColor: Int,
     val cornerRadiusDp: Float,
     val focusBorderWidthDp: Float,
-    val fontTypeface: Typeface,
+    val fontChoice: FontChoice,
     val wallpaperStyle: WallpaperStyle,
     val customWallpaperUri: String?,
     val backgroundDimAlpha: Float,
     val animationSpeed: Float,
     val glass: GlassConfig
-)
+) {
+    val fontTypeface: Typeface
+        get() = fontChoice.toTypeface()
+}
 
 object AccentSwatches {
     val ALL = listOf(
@@ -256,7 +258,7 @@ object ThemeEngine {
         }
 
         val adaptiveAccent = if (effectiveGlass.adaptiveWallpaperTint && wallpaperDominantColor != null) {
-            ColorUtils.blendARGB(
+            blendArgbInt(
                 config.customAccentColor ?: defaultAccentFor(config.preset),
                 wallpaperDominantColor,
                 0.35f
@@ -269,23 +271,21 @@ object ThemeEngine {
         val focusedAlpha = (surfaceAlpha + 48).coerceAtMost(242)
 
         val baseGlassTint = if (effectiveGlass.adaptiveWallpaperTint && wallpaperDominantColor != null) {
-            ColorUtils.blendARGB(effectiveGlass.glassTintColor, wallpaperDominantColor, 0.28f)
+            blendArgbInt(effectiveGlass.glassTintColor, wallpaperDominantColor, 0.28f)
         } else {
             effectiveGlass.glassTintColor
         }
 
-        val baseSurfaceDark = ColorUtils.blendARGB(0xFF0E1422.toInt(), baseGlassTint, 0.45f)
-        val glassSurfaceDark = Color.argb(
-            surfaceAlpha,
-            Color.red(baseSurfaceDark),
-            Color.green(baseSurfaceDark),
-            Color.blue(baseSurfaceDark)
-        )
-        val glassFocusedDark = Color.argb(
+        val baseSurfaceDark = blendArgbInt(0xFF0E1422.toInt(), baseGlassTint, 0.45f)
+        val rBase = (baseSurfaceDark ushr 16) and 0xFF
+        val gBase = (baseSurfaceDark ushr 8) and 0xFF
+        val bBase = baseSurfaceDark and 0xFF
+        val glassSurfaceDark = argbInt(surfaceAlpha, rBase, gBase, bBase)
+        val glassFocusedDark = argbInt(
             focusedAlpha,
-            (Color.red(baseSurfaceDark) + 18).coerceAtMost(255),
-            (Color.green(baseSurfaceDark) + 22).coerceAtMost(255),
-            (Color.blue(baseSurfaceDark) + 32).coerceAtMost(255)
+            (rBase + 18).coerceAtMost(255),
+            (gBase + 22).coerceAtMost(255),
+            (bBase + 32).coerceAtMost(255)
         )
 
         return when (config.preset) {
@@ -301,7 +301,7 @@ object ThemeEngine {
                 secondaryTextColor = if (config.isDark) 0xFFCBD5E1.toInt() else 0xFF475569.toInt(),
                 cornerRadiusDp = config.iconShape.cornerDp,
                 focusBorderWidthDp = config.focusBorderWidthDp,
-                fontTypeface = config.fontChoice.toTypeface(),
+                fontChoice = config.fontChoice,
                 wallpaperStyle = config.wallpaperStyle,
                 customWallpaperUri = config.customWallpaperUri,
                 backgroundDimAlpha = config.backgroundDimAlpha,
@@ -321,7 +321,7 @@ object ThemeEngine {
                 secondaryTextColor = if (config.isDark) 0xFF94A3B8.toInt() else 0xFF475569.toInt(),
                 cornerRadiusDp = config.iconShape.cornerDp,
                 focusBorderWidthDp = config.focusBorderWidthDp,
-                fontTypeface = config.fontChoice.toTypeface(),
+                fontChoice = config.fontChoice,
                 wallpaperStyle = config.wallpaperStyle,
                 customWallpaperUri = config.customWallpaperUri,
                 backgroundDimAlpha = config.backgroundDimAlpha,
@@ -345,7 +345,7 @@ object ThemeEngine {
                 secondaryTextColor = 0xFFBDC1C6.toInt(),
                 cornerRadiusDp = config.iconShape.cornerDp,
                 focusBorderWidthDp = config.focusBorderWidthDp,
-                fontTypeface = config.fontChoice.toTypeface(),
+                fontChoice = config.fontChoice,
                 wallpaperStyle = config.wallpaperStyle,
                 customWallpaperUri = config.customWallpaperUri,
                 backgroundDimAlpha = config.backgroundDimAlpha,
@@ -365,7 +365,7 @@ object ThemeEngine {
                 secondaryTextColor = if (config.isDark) 0xFFAEAEB2.toInt() else 0xFF636366.toInt(),
                 cornerRadiusDp = config.iconShape.cornerDp.coerceAtLeast(18f),
                 focusBorderWidthDp = config.focusBorderWidthDp,
-                fontTypeface = config.fontChoice.toTypeface(),
+                fontChoice = config.fontChoice,
                 wallpaperStyle = config.wallpaperStyle,
                 customWallpaperUri = config.customWallpaperUri,
                 backgroundDimAlpha = config.backgroundDimAlpha,
@@ -385,7 +385,7 @@ object ThemeEngine {
                 secondaryTextColor = 0xFFD8B4FE.toInt(),
                 cornerRadiusDp = config.iconShape.cornerDp,
                 focusBorderWidthDp = config.focusBorderWidthDp,
-                fontTypeface = config.fontChoice.toTypeface(),
+                fontChoice = config.fontChoice,
                 wallpaperStyle = config.wallpaperStyle,
                 customWallpaperUri = config.customWallpaperUri,
                 backgroundDimAlpha = config.backgroundDimAlpha,
@@ -408,7 +408,7 @@ object ThemeEngine {
                 secondaryTextColor = 0xFFA1A1AA.toInt(),
                 cornerRadiusDp = config.iconShape.cornerDp,
                 focusBorderWidthDp = config.focusBorderWidthDp,
-                fontTypeface = config.fontChoice.toTypeface(),
+                fontChoice = config.fontChoice,
                 wallpaperStyle = config.wallpaperStyle,
                 customWallpaperUri = config.customWallpaperUri,
                 backgroundDimAlpha = config.backgroundDimAlpha,
@@ -419,6 +419,18 @@ object ThemeEngine {
                 )
             )
         }
+    }
+
+    private fun argbInt(a: Int, r: Int, g: Int, b: Int): Int =
+        ((a and 0xFF) shl 24) or ((r and 0xFF) shl 16) or ((g and 0xFF) shl 8) or (b and 0xFF)
+
+    private fun blendArgbInt(color1: Int, color2: Int, ratio: Float): Int {
+        val inv = 1f - ratio
+        val a = (((color1 ushr 24) and 0xFF) * inv + ((color2 ushr 24) and 0xFF) * ratio).toInt()
+        val r = (((color1 ushr 16) and 0xFF) * inv + ((color2 ushr 16) and 0xFF) * ratio).toInt()
+        val g = (((color1 ushr 8) and 0xFF) * inv + ((color2 ushr 8) and 0xFF) * ratio).toInt()
+        val b = ((color1 and 0xFF) * inv + (color2 and 0xFF) * ratio).toInt()
+        return argbInt(a, r, g, b)
     }
 
     private fun defaultAccentFor(preset: ThemePreset): Int = when (preset) {

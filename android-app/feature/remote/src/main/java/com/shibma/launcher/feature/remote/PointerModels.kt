@@ -1,6 +1,5 @@
 package com.shibma.launcher.feature.remote
 
-import android.graphics.Color
 import androidx.annotation.ColorInt
 import org.json.JSONObject
 
@@ -20,7 +19,7 @@ data class PointerConfig(
     val acceleration: Boolean = true,
     val autoHideDelayMs: Long = 5000L,
     val trailEnabled: Boolean = true,
-    @ColorInt val customColor: Int = Color.CYAN
+    @ColorInt val customColor: Int = 0xFF00FFFF.toInt()
 )
 
 /**
