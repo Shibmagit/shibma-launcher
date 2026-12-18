@@ -420,19 +420,19 @@ class LiquidGlassCardView @JvmOverloads constructor(
             Shader.TileMode.CLAMP
         )
 
-        // Delicate directional Apple rim at rest (top-left bright, neutral sides fade out smoothly)
-        restRimPaint.strokeWidth = dp(0.95f) * g.glassThickness.coerceIn(0.75f, 1.3f)
+        // Delicate 0.5 dp directional hairline rim at rest (10% base + 45-degree specular keylight)
+        restRimPaint.strokeWidth = dp(0.55f) * g.glassThickness.coerceIn(0.8f, 1.25f)
         restRimPaint.shader = SweepGradient(
             w * 0.5f,
             h * 0.5f,
             intArrayOf(
-                Color.argb(if (tokens.isDark) 18 else 65, 255, 255, 255),
-                Color.argb(if (tokens.isDark) 96 else 210, 255, 255, 255), // +45 bottom-right internal reflection
-                Color.argb(if (tokens.isDark) 18 else 65, 255, 255, 255),
-                Color.argb(if (tokens.isDark) 14 else 45, 255, 255, 255),
-                Color.argb(if (tokens.isDark) 128 else 235, 255, 255, 255), // -135 top-left specular keylight
-                Color.argb(if (tokens.isDark) 24 else 80, 255, 255, 255),
-                Color.argb(if (tokens.isDark) 18 else 65, 255, 255, 255)
+                Color.argb(if (tokens.isDark) 24 else 64, 255, 255, 255),
+                Color.argb(if (tokens.isDark) 96 else 205, 255, 255, 255), // +45 bottom-right internal reflection
+                Color.argb(if (tokens.isDark) 24 else 64, 255, 255, 255),
+                Color.argb(if (tokens.isDark) 20 else 48, 255, 255, 255),
+                Color.argb(if (tokens.isDark) 136 else 235, 255, 255, 255), // -135 top-left specular keylight
+                Color.argb(if (tokens.isDark) 26 else 78, 255, 255, 255),
+                Color.argb(if (tokens.isDark) 24 else 64, 255, 255, 255)
             ),
             null
         )
@@ -466,18 +466,21 @@ class LiquidGlassCardView @JvmOverloads constructor(
         )
         specularFocusRimPaint.strokeWidth = dp(tokens.focusBorderWidthDp.coerceIn(1.2f, 2.6f))
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !tokens.lowRamMode && tokens.glass.profile == GlassProfile.ADVANCED_GPU) {
-            val re = AgslLiquidLensShader.createLensRenderEffect(
-                w = w.toFloat(),
-                h = h.toFloat(),
-                cornerPx = resolvedCornerPx(),
-                bevelPx = dp(18f),
-                refractPx = dp(12f) * g.refractionIntensity.coerceIn(0.3f, 1.5f),
-                dispersion = (g.chromaticDispersion * 0.14f).coerceIn(0f, 0.25f),
-                specStrength = g.edgeBrightness.coerceIn(0.3f, 1.2f)
-            )
-            // Keep child sharpness clean; lens optical shaders shine primarily on backdrop panels
-            if (!isClickable && re == null) setRenderEffect(null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (!tokens.lowRamMode && tokens.glass.profile == GlassProfile.ADVANCED_GPU && !isClickable) {
+                val re = AgslLiquidLensShader.createLensRenderEffect(
+                    w = w.toFloat(),
+                    h = h.toFloat(),
+                    cornerPx = resolvedCornerPx(),
+                    bevelPx = dp(18f),
+                    refractPx = dp(12f) * g.refractionIntensity.coerceIn(0.3f, 1.5f),
+                    dispersion = (g.chromaticDispersion * 0.14f).coerceIn(0f, 0.25f),
+                    specStrength = g.edgeBrightness.coerceIn(0.3f, 1.2f)
+                )
+                setRenderEffect(re)
+            } else {
+                setRenderEffect(null)
+            }
         }
     }
 

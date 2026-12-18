@@ -10,10 +10,16 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Outline
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.SweepGradient
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.text.TextUtils
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -374,8 +380,8 @@ data class NavTabItem(
 )
 
 /**
- * Apple tvOS-style top floating translucent glass capsule bar with an internal
- * smoothly gliding frosted selection pill across tabs.
+ * Floating translucent Liquid Glass capsule bar with a 3-spring lifted magnifying lens pill
+ * that smoothly expands beyond the bar during travel and settles to a calm flat resting pill.
  */
 class GlassSegmentedNavBar(context: Context) : LinearLayout(context) {
 
@@ -383,35 +389,64 @@ class GlassSegmentedNavBar(context: Context) : LinearLayout(context) {
     private var animateSlide = true
     private var activeIndex = 0
     private var tabViews: List<LinearLayout> = emptyList()
+    private var currentItems: List<NavTabItem> = emptyList()
     private var onSelectListener: ((Int, NavTabItem) -> Unit)? = null
 
-    private var backdropSource: View? = null
+    private var backdropSources: List<View> = emptyList()
     private var frostedBg: Bitmap? = null
+    private var tabRowSnapshot: Bitmap? = null
+    private var snapshotDirty = true
+    private var lastLiveRefreshMs = 0L
+
+    private val motion = LiquidPillMotion(0)
+    private var lastFrameNanos = 0L
+    private var isChoreographerRunning = false
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!isAttachedToWindow) {
+                isChoreographerRunning = false
+                return
+            }
+            val dt = if (lastFrameNanos == 0L) 1.0 / 60.0 else ((frameTimeNanos - lastFrameNanos) / 1_000_000_000.0)
+            lastFrameNanos = frameTimeNanos
+            val speed = tokens.animationSpeed.coerceIn(0.6f, 1.8f).toDouble()
+            val active = motion.tick(dt * speed)
+            updateIndicatorRectFromMotion()
+            invalidate()
+            if (active) {
+                Choreographer.getInstance().postFrameCallback(this)
+            } else {
+                isChoreographerRunning = false
+                lastFrameNanos = 0L
+            }
+        }
+    }
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val pillRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val restingPillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val lensShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val lensFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val lensDomePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val lensRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val prismRedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val prismCyanPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val snapDrawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
     private val outerRect = RectF()
     private val indicatorRect = RectF()
-    private val animFrom = RectF()
-    private val animTo = RectF()
-    private var pillAnimator: ValueAnimator? = null
-    private val easeOut = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+    private val shadowRect = RectF()
+    private val lensClipPath = Path()
+    private val cornerArcRect = RectF()
+    private var suppressMagnifiedOverlay = false
 
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setWillNotDraw(false)
+        clipChildren = false
         clipToPadding = false
-        clipToOutline = true
-        outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                if (view.width > 0 && view.height > 0) {
-                    outline.setRoundRect(0, 0, view.width, view.height, view.height * 0.5f)
-                }
-            }
-        }
+        clipToOutline = false
         val d = resources.displayMetrics.density
         val padH = (6 * d).toInt()
         val padV = (5 * d).toInt()
@@ -419,19 +454,35 @@ class GlassSegmentedNavBar(context: Context) : LinearLayout(context) {
     }
 
     fun setBackdropSource(source: View?) {
-        backdropSource = source
+        backdropSources = if (source != null) listOf(source) else emptyList()
         post { refreshFrosted() }
     }
 
-    fun refreshFrosted() {
-        val src = backdropSource ?: return
-        if (width <= 0 || height <= 0 || tokens.reduceMotion) return
-        val bmp = RealGlassBackdropEngine.captureFrostedRegion(
+    fun setBackdropSources(sources: List<View>) {
+        backdropSources = sources
+        post { refreshFrosted() }
+    }
+
+    fun requestLiveRefresh(minIntervalMs: Long = 33L) {
+        if (backdropSources.isEmpty() || tokens.reduceMotion || tokens.lowRamMode) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastLiveRefreshMs < minIntervalMs) return
+        lastLiveRefreshMs = now
+        refreshFrosted(ignoreMotionGate = false)
+    }
+
+    fun refreshFrosted(ignoreMotionGate: Boolean = true) {
+        if (backdropSources.isEmpty() || width <= 0 || height <= 0) return
+        if (!ignoreMotionGate && tokens.reduceMotion) return
+        val scale = if (tokens.lowRamMode) 0.16f else 0.25f
+        val blurRadius = tokens.glass.blurRadiusDp.coerceIn(8f, 16f)
+        val bmp = RealGlassBackdropEngine.captureFrostedLayers(
             context = context,
-            source = src,
+            sources = backdropSources,
             target = this,
-            radius = tokens.glass.blurRadiusDp.coerceIn(12f, 24f),
-            reuseBitmap = frostedBg
+            radius = blurRadius,
+            reuseBitmap = frostedBg,
+            blurScale = scale
         )
         if (bmp != null) {
             frostedBg = bmp
@@ -448,6 +499,7 @@ class GlassSegmentedNavBar(context: Context) : LinearLayout(context) {
         tokens = newTokens
         animateSlide = !newTokens.reduceMotion && newTokens.animationSpeed > 0f
         onSelectListener = onSelect
+        currentItems = items
         activeIndex = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
 
         val d = resources.displayMetrics.density
@@ -495,6 +547,7 @@ class GlassSegmentedNavBar(context: Context) : LinearLayout(context) {
             addView(tabBox)
         }
         tabViews = created
+        snapshotDirty = true
         refreshTabTextColors(activeIndex, items)
         rebuildPaints()
         post { glideIndicatorToIndex(activeIndex, animate = false) }
@@ -502,6 +555,7 @@ class GlassSegmentedNavBar(context: Context) : LinearLayout(context) {
 
     fun setActiveIndex(index: Int, items: List<NavTabItem>) {
         if (items.isEmpty()) return
+        currentItems = items
         activeIndex = index.coerceIn(0, items.lastIndex)
         refreshTabTextColors(activeIndex, items)
         post { glideIndicatorToIndex(activeIndex, animate = true) }
@@ -510,73 +564,166 @@ class GlassSegmentedNavBar(context: Context) : LinearLayout(context) {
     private fun refreshTabTextColors(highlightIdx: Int, items: List<NavTabItem>) {
         tabViews.forEachIndexed { idx, box ->
             val active = idx == highlightIdx
-            val tint = if (active) Color.WHITE else tokens.secondaryTextColor
+            val tint = if (active) {
+                if (tokens.isDark) Color.WHITE else tokens.primaryTextColor
+            } else {
+                tokens.secondaryTextColor
+            }
             val icon = items.getOrNull(idx)?.icon
             var childIdx = 0
             if (icon != null && box.childCount > 1) {
-                (box.getChildAt(0) as? ImageView)?.setImageDrawable(TvVectorDrawable(icon, if (active) tokens.accentColor else tint))
+                (box.getChildAt(0) as? ImageView)?.setImageDrawable(
+                    TvVectorDrawable(icon, if (active) tokens.accentColor else tint)
+                )
                 childIdx = 1
             }
-            (box.getChildAt(childIdx) as? TextView)?.setTextColor(if (active && !tokens.isDark) tokens.primaryTextColor else tint)
+            (box.getChildAt(childIdx) as? TextView)?.setTextColor(tint)
         }
+        snapshotDirty = true
+    }
+
+    private fun ensureTabRowSnapshot() {
+        if (!snapshotDirty && tabRowSnapshot != null && !tabRowSnapshot!!.isRecycled &&
+            tabRowSnapshot!!.width == width && tabRowSnapshot!!.height == height
+        ) {
+            return
+        }
+        if (width <= 0 || height <= 0 || tabViews.isEmpty()) return
+        val bmp = if (tabRowSnapshot != null && !tabRowSnapshot!!.isRecycled &&
+            tabRowSnapshot!!.width == width && tabRowSnapshot!!.height == height
+        ) {
+            tabRowSnapshot!!
+        } else {
+            tabRowSnapshot?.recycle()
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        }
+        val c = Canvas(bmp)
+        c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        suppressMagnifiedOverlay = true
+        try {
+            for (i in 0 until childCount) {
+                val ch = getChildAt(i)
+                if (ch.visibility != View.VISIBLE) continue
+                c.save()
+                c.translate(ch.left.toFloat(), ch.top.toFloat())
+                ch.draw(c)
+                c.restore()
+            }
+        } finally {
+            suppressMagnifiedOverlay = false
+        }
+        tabRowSnapshot = bmp
+        snapshotDirty = false
     }
 
     private fun glideIndicatorToIndex(idx: Int, animate: Boolean) {
-        val target = tabViews.getOrNull(idx) ?: return
+        if (tabViews.isEmpty()) return
+        val safeIdx = idx.coerceIn(0, tabViews.lastIndex)
+        val target = tabViews[safeIdx]
         if (target.width <= 0 || target.height <= 0) return
-        val dest = RectF(
-            target.left.toFloat(),
-            target.top.toFloat(),
-            target.right.toFloat(),
-            target.bottom.toFloat()
-        )
+
         if (!animate || !animateSlide || indicatorRect.isEmpty) {
-            pillAnimator?.cancel()
-            indicatorRect.set(dest)
+            stopChoreographer()
+            motion.snapTo(safeIdx)
+            updateIndicatorRectFromMotion()
             rebuildPaints()
             invalidate()
             return
         }
-        animFrom.set(indicatorRect)
-        animTo.set(dest)
-        pillAnimator?.cancel()
-        val speed = tokens.animationSpeed.coerceIn(0.6f, 1.8f)
-        pillAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = (165f / speed).toLong()
-            interpolator = easeOut
-            addUpdateListener { anim ->
-                val t = anim.animatedValue as Float
-                indicatorRect.set(
-                    animFrom.left + (animTo.left - animFrom.left) * t,
-                    animFrom.top + (animTo.top - animFrom.top) * t,
-                    animFrom.right + (animTo.right - animFrom.right) * t,
-                    animFrom.bottom + (animTo.bottom - animFrom.bottom) * t
-                )
-                rebuildPaints()
-                invalidate()
-            }
-            start()
+
+        if (!tokens.lowRamMode) {
+            ensureTabRowSnapshot()
         }
+        motion.moveTo(safeIdx, instant = false)
+        startChoreographer()
+    }
+
+    private fun startChoreographer() {
+        if (isChoreographerRunning || !isAttachedToWindow) return
+        isChoreographerRunning = true
+        lastFrameNanos = 0L
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    private fun stopChoreographer() {
+        if (isChoreographerRunning) {
+            Choreographer.getInstance().removeFrameCallback(frameCallback)
+            isChoreographerRunning = false
+            lastFrameNanos = 0L
+        }
+    }
+
+    private fun updateIndicatorRectFromMotion() {
+        if (tabViews.isEmpty()) {
+            indicatorRect.setEmpty()
+            return
+        }
+        val pos = motion.index.coerceIn(0f, tabViews.lastIndex.toFloat())
+        val lo = pos.toInt().coerceIn(0, tabViews.lastIndex)
+        val hi = (lo + 1).coerceAtMost(tabViews.lastIndex)
+        val frac = (pos - lo).coerceIn(0f, 1f)
+        val vLo = tabViews[lo]
+        val vHi = tabViews[hi]
+        if (vLo.width <= 0 || vLo.height <= 0) return
+
+        val baseL = vLo.left + (vHi.left - vLo.left) * frac
+        val baseT = vLo.top + (vHi.top - vLo.top) * frac
+        val baseR = vLo.right + (vHi.right - vLo.right) * frac
+        val baseB = vLo.bottom + (vHi.bottom - vLo.bottom) * frac
+
+        val cx = (baseL + baseR) * 0.5f
+        val cy = (baseT + baseB) * 0.5f
+        var halfW = (baseR - baseL) * 0.5f
+        var halfH = (baseB - baseT) * 0.5f
+
+        val d = resources.displayMetrics.density
+        halfW += LiquidPillMotion.PILL_GROW_WIDTH_DP * d * motion.liftX * 0.5f
+        halfH += LiquidPillMotion.PILL_GROW_HEIGHT_DP * d * motion.liftY * 0.5f
+
+        val sq = motion.squashDeviation
+        halfW *= (1f + sq)
+        halfH *= (1f - sq * 0.65f)
+
+        indicatorRect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
     }
 
     private fun rebuildPaints() {
         val d = resources.displayMetrics.density
-        bgPaint.color = if (tokens.isDark) Color.argb(122, 16, 20, 32) else Color.argb(190, 255, 255, 255)
-        rimPaint.strokeWidth = 1.0f * d
-        rimPaint.color = Color.argb(if (tokens.isDark) 62 else 185, 255, 255, 255)
+        // Neutral frosted glass surface: #121212 @ 40% (dark) / #FAFAFA @ 40% (light)
+        bgPaint.color = if (tokens.isDark) Color.argb(102, 18, 18, 18) else Color.argb(102, 250, 250, 250)
 
-        if (!indicatorRect.isEmpty) {
-            val cTop = if (tokens.isDark) Color.argb(66, 255, 255, 255) else Color.argb(245, 255, 255, 255)
-            val cBot = if (tokens.isDark) Color.argb(38, 220, 230, 255) else Color.argb(225, 240, 244, 252)
-            pillPaint.shader = LinearGradient(indicatorRect.left, indicatorRect.top, indicatorRect.left, indicatorRect.bottom, cTop, cBot, Shader.TileMode.CLAMP)
-            pillRimPaint.strokeWidth = 1.0f * d
-            pillRimPaint.color = Color.argb(if (tokens.isDark) 130 else 220, 255, 255, 255)
+        // Razor-thin 0.5 dp directional hairline rim (10% base + 45-degree specular catchlight)
+        rimPaint.strokeWidth = 0.5f * d
+        if (width > 0 && height > 0) {
+            val baseA = if (tokens.isDark) 26 else 64
+            val specA = if (tokens.isDark) 136 else 220
+            rimPaint.shader = SweepGradient(
+                width * 0.5f,
+                height * 0.5f,
+                intArrayOf(
+                    Color.argb(baseA, 255, 255, 255),
+                    Color.argb((specA * 0.72f).toInt(), 255, 255, 255),
+                    Color.argb(baseA, 255, 255, 255),
+                    Color.argb(baseA, 255, 255, 255),
+                    Color.argb(specA, 255, 255, 255),
+                    Color.argb(baseA, 255, 255, 255),
+                    Color.argb(baseA, 255, 255, 255)
+                ),
+                null
+            )
         }
+
+        // Flat resting active tab indicator — NO heavy border: 14% white (dark) / 50% white (light)
+        restingPillPaint.color = if (tokens.isDark) Color.argb(36, 255, 255, 255) else Color.argb(128, 255, 255, 255)
+
+        lensRimPaint.strokeWidth = 0.7f * d
+        prismRedPaint.strokeWidth = 1.0f * d
+        prismCyanPaint.strokeWidth = 1.0f * d
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        invalidateOutline()
+        snapshotDirty = true
         rebuildPaints()
         post {
             refreshFrosted()
@@ -585,31 +732,137 @@ class GlassSegmentedNavBar(context: Context) : LinearLayout(context) {
     }
 
     override fun onDetachedFromWindow() {
-        pillAnimator?.cancel()
-        pillAnimator = null
+        stopChoreographer()
         frostedBg?.recycle()
         frostedBg = null
+        tabRowSnapshot?.recycle()
+        tabRowSnapshot = null
         super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
         if (width <= 0 || height <= 0) return
-        val blurred = frostedBg
-        if (blurred != null && !blurred.isRecycled) {
-            RealGlassBackdropEngine.drawBlurredTexture(canvas, blurred, width, height, alpha = 225)
-        }
         val d = resources.displayMetrics.density
-        val pad = 0.6f * d
+        val pad = 0.35f * d
         outerRect.set(pad, pad, width - pad, height - pad)
         val outerR = outerRect.height() * 0.5f
+
+        val blurred = frostedBg
+        if (blurred != null && !blurred.isRecycled) {
+            RealGlassBackdropEngine.drawRoundedBitmap(canvas, blurred, outerRect, outerR, alpha = 232)
+        }
+
         canvas.drawRoundRect(outerRect, outerR, outerR, bgPaint)
         canvas.drawRoundRect(outerRect, outerR, outerR, rimPaint)
-        if (!indicatorRect.isEmpty) {
+
+        // Flat resting indicator fades smoothly into the lifted lens pill mid-flight
+        val gp = motion.glassPresence
+        if (!indicatorRect.isEmpty && gp < 0.98f) {
             val ir = indicatorRect.height() * 0.5f
-            canvas.drawRoundRect(indicatorRect, ir, ir, pillPaint)
-            canvas.drawRoundRect(indicatorRect, ir, ir, pillRimPaint)
+            val baseA = if (tokens.isDark) 36f else 128f
+            restingPillPaint.alpha = (baseA * (1f - gp * 0.75f)).toInt().coerceIn(0, 255)
+            canvas.drawRoundRect(indicatorRect, ir, ir, restingPillPaint)
         }
         super.onDraw(canvas)
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (suppressMagnifiedOverlay || indicatorRect.isEmpty) return
+        val gp = motion.glassPresence
+        if (gp <= 0.02f) return
+
+        val d = resources.displayMetrics.density
+        val ir = (indicatorRect.height() * 0.5f).coerceAtLeast(1f)
+
+        // Soft floating elevation drop shadow underneath the lifted lens
+        shadowRect.set(indicatorRect.left, indicatorRect.top + 2.5f * d * gp, indicatorRect.right, indicatorRect.bottom + 4.5f * d * gp)
+        lensShadowPaint.color = Color.argb((70 * gp).toInt().coerceIn(0, 90), 0, 0, 0)
+        canvas.drawRoundRect(shadowRect, ir, ir, lensShadowPaint)
+
+        lensClipPath.reset()
+        lensClipPath.addRoundRect(indicatorRect, ir, ir, Path.Direction.CW)
+
+        canvas.save()
+        canvas.clipPath(lensClipPath)
+
+        // Optical magnification of tab icons/labels inside the lifted pill (1.075x zoom, API 24+ safe)
+        val snap = tabRowSnapshot
+        if (snap != null && !snap.isRecycled) {
+            // Paint frosted lens base inside the dome first so magnified icons never double-ghost
+            val blurred = frostedBg
+            if (blurred != null && !blurred.isRecycled) {
+                RealGlassBackdropEngine.drawRoundedBitmap(canvas, blurred, outerRect, outerRect.height() * 0.5f, alpha = (210 * gp).toInt().coerceIn(0, 220))
+            }
+            bgPaint.alpha = (118 * gp).toInt().coerceIn(0, 130)
+            canvas.drawRoundRect(indicatorRect, ir, ir, bgPaint)
+            bgPaint.alpha = 102
+
+            val cx = indicatorRect.centerX()
+            val cy = indicatorRect.centerY()
+            val zoom = 1f + 0.075f * gp
+            canvas.save()
+            canvas.scale(zoom, zoom, cx, cy)
+            snapDrawPaint.alpha = (235 * gp).toInt().coerceIn(0, 245)
+            canvas.drawBitmap(snap, 0f, 0f, snapDrawPaint)
+            canvas.restore()
+        }
+
+        // Translucent crystal tint inside lifted lens
+        lensFillPaint.color = if (tokens.isDark) {
+            Color.argb((38 * gp).toInt().coerceIn(0, 60), 255, 255, 255)
+        } else {
+            Color.argb((84 * gp).toInt().coerceIn(0, 120), 255, 255, 255)
+        }
+        canvas.drawRoundRect(indicatorRect, ir, ir, lensFillPaint)
+
+        // Soft curved dome specular sheen at top of the lifted glass pill
+        val domeR = indicatorRect.width().coerceAtLeast(indicatorRect.height()) * 0.72f
+        lensDomePaint.shader = RadialGradient(
+            indicatorRect.left + indicatorRect.width() * 0.32f,
+            indicatorRect.top - indicatorRect.height() * 0.1f,
+            domeR,
+            intArrayOf(
+                Color.argb((88 * gp).toInt().coerceIn(0, 110), 255, 255, 255),
+                Color.argb((22 * gp).toInt().coerceIn(0, 40), 255, 255, 255),
+                Color.TRANSPARENT
+            ),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(indicatorRect, ir, ir, lensDomePaint)
+        canvas.restore()
+
+        // Subtle corner-only chromatic dispersion fringe (warm red top-left / cool cyan bottom-right)
+        val dispFactor = tokens.glass.chromaticDispersion.coerceIn(0.15f, 1f) * gp
+        val rimInset = 0.4f * d
+        val arcW = ir * 2f - rimInset * 2f
+        if (arcW > 4f && dispFactor > 0.05f) {
+            prismRedPaint.color = Color.argb((125 * dispFactor).toInt().coerceIn(0, 160), 255, 92, 112)
+            cornerArcRect.set(indicatorRect.left + rimInset, indicatorRect.top + rimInset, indicatorRect.left + rimInset + arcW, indicatorRect.top + rimInset + arcW)
+            canvas.drawArc(cornerArcRect, 188f, 64f, false, prismRedPaint)
+
+            prismCyanPaint.color = Color.argb((125 * dispFactor).toInt().coerceIn(0, 160), 64, 212, 255)
+            cornerArcRect.set(indicatorRect.right - rimInset - arcW, indicatorRect.bottom - rimInset - arcW, indicatorRect.right - rimInset, indicatorRect.bottom - rimInset)
+            canvas.drawArc(cornerArcRect, 8f, 64f, false, prismCyanPaint)
+        }
+
+        // Crisp 45-degree specular hairline around the lifted lens pill
+        lensRimPaint.shader = SweepGradient(
+            indicatorRect.centerX(),
+            indicatorRect.centerY(),
+            intArrayOf(
+                Color.argb((38 * gp).toInt(), 255, 255, 255),
+                Color.argb((170 * gp).toInt(), 255, 255, 255),
+                Color.argb((42 * gp).toInt(), 255, 255, 255),
+                Color.argb((32 * gp).toInt(), 255, 255, 255),
+                Color.argb((215 * gp).toInt(), 255, 255, 255),
+                Color.argb((48 * gp).toInt(), 255, 255, 255),
+                Color.argb((38 * gp).toInt(), 255, 255, 255)
+            ),
+            null
+        )
+        canvas.drawRoundRect(indicatorRect, ir, ir, lensRimPaint)
     }
 }
 

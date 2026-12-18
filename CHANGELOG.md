@@ -2,6 +2,14 @@
 
 All notable changes to **Shibma Launcher** are documented in this file.
 
+## [v1.6.0] — Optical Liquid Glass Engine, Lifted Lens Pill Physics & Live Scroll Refraction
+
+### Improved & Added
+- **3-Spring Lifted Lens Pill (`LiquidPillMotion` + `GlassSegmentedNavBar`):** Upgraded the floating top navigation capsule with fixed-step (`1/240s`) semi-implicit Euler spring physics (`travel`, dual under-damped `liftX`/`liftY` expansion, and acceleration-driven squash & stretch). During tab transitions the pill lifts and inflates up to `+9 dp` cleanly past the capsule rim with a `1.075×` magnifying lens view, curved dome sheen, and subtle corner-only red/cyan dispersion arcs before settling smoothly into a calm flat resting indicator (`0%` idle CPU).
+- **Crisp Frosted Backdrop Engine (`RealGlassBackdropEngine`):** Doubled backdrop sampling resolution (`1/8` → `1/4` scale), calibrated vibrancy saturation (`1.42×` → `1.08×`) for natural optical color, added reusable `BitmapShader` rounded capsule rendering (removing `clipToOutline` constraints so lifted pills never clip), and added layered capture (`captureFrostedLayers`) to blend wallpaper + scrolled content safely without hiding overlays.
+- **Live Scroll Glass Beneath Top Navigation Bar (`HomeActivity`):** Floated the top navigation chrome over full-bleed scrollable app shelves (`bodyScroll`) with throttled live frosted backdrop updates (`~33 ms`, automatically disabled under `Reduce Motion` / low-RAM static mode) and a gentle scroll-reactive top fade scrim so clock and brand labels stay crisp as posters glide beneath the glass capsule.
+- **Refined Hairline Surfaces & Optical Shaders (`LiquidGlassCardView` + `AgslLiquidLensShader`):** Moved glass bars and resting cards to calm `#121212 @ 40%` (dark) / `#FAFAFA @ 40%` (light) fills with razor-thin `0.5 dp` directional `45°` hairline rims and flat borderless resting tab pills (`14%` white dark / `50%` light). Upgraded the Android 13+ AGSL shader to a circular arc SDF bevel profile (`1 - sqrt(1 - x²)`) with corner-weighted multi-band spectral dispersion, and properly attached `setRenderEffect(...)` on API 33+ non-low-RAM backdrop cards.
+
 ## [v1.5.0] — Cross-App Air Mouse, Hover Animations, Hold & Drag Tile Reordering, & Stay-In-Place Menus
 
 ### Added & Improved

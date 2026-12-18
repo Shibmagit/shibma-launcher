@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -16,6 +17,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -81,8 +83,10 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var tokens: ThemeTokens
 
     private lateinit var rootFrame: FrameLayout
-    private lateinit var contentLayer: LinearLayout
+    private lateinit var contentLayer: FrameLayout
+    private lateinit var headerScrimView: View
     private lateinit var backdropView: LiquidGlassBackdropView
+    private var bodyScrollListener: ViewTreeObserver.OnScrollChangedListener? = null
     private lateinit var drawerHost: GlassSideDrawerHost
     private lateinit var focusOverlay: TvFocusGlideOverlay
 
@@ -198,6 +202,12 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        bodyScrollListener?.let { listener ->
+            if (::bodyScroll.isInitialized && bodyScroll.viewTreeObserver.isAlive) {
+                bodyScroll.viewTreeObserver.removeOnScrollChangedListener(listener)
+            }
+        }
+        bodyScrollListener = null
         dockAdapter?.shutdown()
         recentAdapter?.shutdown()
         gridAdapter?.shutdown()
@@ -367,24 +377,48 @@ class HomeActivity : AppCompatActivity() {
         backdropView = LiquidGlassBackdropView(this)
         rootFrame.addView(backdropView)
 
-        contentLayer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            clipChildren = true
-            clipToPadding = true
-            setPadding(dp(24), dp(14), dp(24), dp(8))
+        contentLayer = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
-        // 1. Apple TV Top Floating Chrome Row (Brand/Weather | Centered Nav Capsule | Clock & Control Center)
+        // Scrollable Cinema Stage Body runs full-bleed beneath the top floating Liquid Glass bar
+        bodyScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            clipChildren = true
+            clipToPadding = true
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        val bodyCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(24), dp(66), dp(24), dp(18))
+        }
+
+        // Subtle top fade scrim behind floating chrome that ramps in gently only while scrolled
+        headerScrimView = View(this).apply {
+            alpha = 0f
+            isClickable = false
+            isFocusable = false
+            elevation = dp(12).toFloat()
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb(145, 8, 10, 18), Color.TRANSPARENT)
+            )
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(74), Gravity.TOP)
+        }
+
+        // 1. Floating Top Liquid Glass Chrome Row (Brand/Weather | Centered Nav Capsule | Clock & Control Center)
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             elevation = dp(18).toFloat()
             clipChildren = false
             clipToPadding = false
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
-            }
+            setPadding(dp(24), dp(8), dp(24), dp(2))
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
         }
 
         val leftBrandCol = LinearLayout(this).apply {
@@ -411,6 +445,7 @@ class HomeActivity : AppCompatActivity() {
             isHorizontalScrollBarEnabled = false
             clipChildren = false
             clipToPadding = false
+            setPadding(0, dp(6), 0, dp(6))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val navCenterWrap = FrameLayout(this).apply {
@@ -419,7 +454,7 @@ class HomeActivity : AppCompatActivity() {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         navCapsule = GlassSegmentedNavBar(this).apply {
-            setBackdropSource(backdropView)
+            setBackdropSources(listOf(backdropView, bodyScroll))
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         }
         navCenterWrap.addView(navCapsule)
@@ -443,21 +478,6 @@ class HomeActivity : AppCompatActivity() {
         }
         rightUtilsRow.addView(clockView)
         headerRow.addView(rightUtilsRow)
-        contentLayer.addView(headerRow)
-
-        // Scrollable Cinema Stage Body (strictly clipped inside viewport so scrolled rows never cover headerRow!)
-        bodyScroll = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            clipChildren = true
-            clipToPadding = true
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        val bodyCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
-            setPadding(0, dp(2), 0, dp(18))
-        }
 
         // 2. Minimal Apple TV Spotlight Strip (clean white title, concise meta, 1-tap Pin & Options)
         heroShowcaseStage = LinearLayout(this).apply {
@@ -635,7 +655,20 @@ class HomeActivity : AppCompatActivity() {
 
         bodyScroll.addView(bodyCol)
         contentLayer.addView(bodyScroll)
+        contentLayer.addView(headerScrimView)
+        contentLayer.addView(headerRow)
         rootFrame.addView(contentLayer)
+
+        val listener = ViewTreeObserver.OnScrollChangedListener {
+            if (isFinishing || !::bodyScroll.isInitialized || !::navCapsule.isInitialized) return@OnScrollChangedListener
+            val sy = bodyScroll.scrollY.coerceAtLeast(0)
+            if (::headerScrimView.isInitialized) {
+                headerScrimView.alpha = (sy / dp(48).toFloat()).coerceIn(0f, 1f)
+            }
+            navCapsule.requestLiveRefresh(33L)
+        }
+        bodyScrollListener = listener
+        bodyScroll.viewTreeObserver.addOnScrollChangedListener(listener)
 
         drawerHost = GlassSideDrawerHost(rootFrame, contentLayer)
         focusOverlay = TvGlassUi.attachFocusOverlay(rootFrame, tokens, prefs.isFocusGlideEnabled())
