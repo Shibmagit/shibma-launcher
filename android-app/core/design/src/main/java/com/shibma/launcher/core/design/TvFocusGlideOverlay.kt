@@ -67,9 +67,35 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
     fun applyTheme(newTokens: ThemeTokens, enableGlide: Boolean = true) {
         tokens = newTokens
         glideEnabled = enableGlide && !newTokens.reduceMotion && newTokens.animationSpeed > 0f
-        outerHaloPaint.strokeWidth = dp(9.0f)
+        outerHaloPaint.strokeWidth = dp(8.0f)
         softRimPaint.strokeWidth = dp(1.25f)
         invalidate()
+    }
+
+    /**
+     * Synchronizes halo bounds immediately (e.g. during drawer slide animations so the
+     * selection halo tracks moving targets smoothly without lagging behind).
+     */
+    fun syncNow() {
+        val currentFocus = rootView?.findFocus()
+        if (currentFocus != trackedView) {
+            onGlobalFocusChanged(currentFocus)
+            return
+        }
+        val v = trackedView ?: return
+        if (!v.isShown) return
+        val dest = RectF()
+        val c = measureProjectedTargetBounds(v, dest)
+        if (!dest.isEmpty) {
+            glideAnimator?.cancel()
+            currentRect.set(dest)
+            currentCornerPx = c
+            targetRect.set(dest)
+            targetCornerPx = c
+            hasSelection = true
+            travelProgress = 1f
+            invalidate()
+        }
     }
 
     override fun onAttachedToWindow() {

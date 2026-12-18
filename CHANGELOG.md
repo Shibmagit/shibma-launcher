@@ -2,6 +2,18 @@
 
 All notable changes to **Shibma Launcher** are documented in this file.
 
+## [v1.4.0] — Crisp Typography, Inbuilt Nature Wallpapers, Aerial Saver & Successive Back
+
+### Added
+- **Inbuilt Nature Wallpapers & Aerial Screensaver:** Added 4 lightweight procedural nature scenes (`Alpine Peaks`, `Northern Lights`, `Pacific Horizon`, `Canyon Stars`) selectable in **Theme Studio -> Appearance** for the Home background (set `Alpine Peaks` as the rich default scene) and featured interactively in the upgraded Aerial Screensaver (`DPAD ◀ / ▶` switches live scenes).
+- **1-Step Top Shelf Pinning & Reliable Hold-OK:** Added a direct `"Add to Top Shelf"` / `"★ In Top Shelf"` toggle right in the minimal Home Spotlight, prioritized `"★ Add to Top Shelf"` as option #1 in long-press App Actions, and added D-pad `repeatCount >= 4` long-press detection on `LiquidGlassCardView` so holding **OK** works reliably across IR and Bluetooth TV remotes.
+- **Successive Back Navigation:** Pressing **Back** now steps cleanly out of overlays/inputs (`Drawer -> Search/Filter -> Apps Tab -> Top Bar` on Home; `Drawer -> Category Menu -> Exit` in Theme Studio; `Drawer -> Parent Folder -> Exit` in Files; `Drawer -> Clear Search -> All Apps -> Exit` in Store) without abruptly losing your current screen state.
+
+### Improved & Fixed
+- **Control Panel Focus Halo Alignment:** Added live `TvFocusGlideOverlay.syncNow()` frame updates during `GlassSideDrawerHost` slide animations so the blue focus halo tracks drawers in real time instead of appearing offset until a D-pad press.
+- **Crisp 720p TV Text & Header Separation:** Removed heavy text shadow blur halos on small pill/row text, raised typography sizes (`13.5–15.5sp`), lowered pill/card focus zoom to `1.015x–1.02x` to stop bilinear font softening on 1280x720 screens, and enforced strict parent `clipChildren` + header elevation so scrolled content never overlaps the top navigation bar or clock.
+- **Minimal Spotlight Stage:** Replaced the bulky Spotlight card with a compact 2-line minimal showcase featuring sharp title/status metadata and direct Top Shelf / Options pills.
+
 ## [v1.3.0] — Real Backdrop Blur, Crisp Hardware Squircles & Bug Fixes
 
 ### Fixed

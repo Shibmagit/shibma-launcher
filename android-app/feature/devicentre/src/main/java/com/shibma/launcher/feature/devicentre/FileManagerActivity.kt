@@ -134,9 +134,18 @@ class FileManagerActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_UP && event.keyCode == KeyEvent.KEYCODE_BACK && drawerHost.isOpen()) {
-            drawerHost.dismiss()
-            return true
+        if (event.action == KeyEvent.ACTION_UP && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (drawerHost.isOpen()) {
+                drawerHost.dismiss()
+                return true
+            }
+            val rootDir = Environment.getExternalStorageDirectory()
+            val parent = currentDir.parentFile
+            if (currentDir != rootDir && parent != null && parent.canRead()) {
+                currentDir = parent
+                renderDirectory()
+                return true
+            }
         }
         return super.dispatchKeyEvent(event)
     }

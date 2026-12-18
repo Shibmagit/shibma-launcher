@@ -54,11 +54,18 @@ enum class FontChoice(val displayName: String) {
 }
 
 enum class WallpaperStyle(val displayName: String) {
+    ALPINE_TWILIGHT("Alpine Peaks"),
+    AURORA_FOREST("Northern Lights"),
+    OCEAN_HORIZON("Pacific Horizon"),
+    DESERT_NIGHT("Canyon Stars"),
     AMBIENT_ORBS("Luminous Orbs"),
     AURORA_WAVE("Aurora Horizon"),
     CYBER_GRID("Prismatic Grid"),
     DEEP_OBSIDIAN("Pure Dark Canvas"),
-    CUSTOM_IMAGE("Custom Image")
+    CUSTOM_IMAGE("Custom Image");
+
+    val isNatureScene: Boolean
+        get() = this == ALPINE_TWILIGHT || this == AURORA_FOREST || this == OCEAN_HORIZON || this == DESERT_NIGHT
 }
 
 data class GlassConfig(
@@ -85,7 +92,7 @@ data class ThemeConfig(
     @ColorInt val customAccentColor: Int? = null,
     val iconShape: IconShapePreset = IconShapePreset.SQUIRCLE,
     val fontChoice: FontChoice = FontChoice.DEFAULT_SANS,
-    val wallpaperStyle: WallpaperStyle = WallpaperStyle.AMBIENT_ORBS,
+    val wallpaperStyle: WallpaperStyle = WallpaperStyle.ALPINE_TWILIGHT,
     val customWallpaperUri: String? = null,
     val backgroundDimAlpha: Float = 0.35f,
     val animationSpeed: Float = 1.0f,

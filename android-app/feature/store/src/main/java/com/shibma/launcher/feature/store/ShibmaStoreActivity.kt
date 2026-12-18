@@ -133,9 +133,23 @@ class ShibmaStoreActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_UP && event.keyCode == KeyEvent.KEYCODE_BACK && drawerHost.isOpen()) {
-            drawerHost.dismiss()
-            return true
+        if (event.action == KeyEvent.ACTION_UP && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (drawerHost.isOpen()) {
+                drawerHost.dismiss()
+                return true
+            }
+            if (searchQuery.isNotBlank()) {
+                searchQuery = ""
+                rebuildCategories()
+                renderCatalogue()
+                return true
+            }
+            if (selectedCategory != StoreCategory.ALL) {
+                selectedCategory = StoreCategory.ALL
+                rebuildCategories()
+                renderCatalogue()
+                return true
+            }
         }
         return super.dispatchKeyEvent(event)
     }

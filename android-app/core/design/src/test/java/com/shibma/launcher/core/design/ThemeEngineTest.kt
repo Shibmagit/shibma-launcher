@@ -88,4 +88,14 @@ class ThemeEngineTest {
         assertEquals(0f, reduced.animationSpeed, 0.001f)
         assertEquals(false, reduced.parallaxTilt)
     }
+
+    @Test
+    fun inbuiltNatureWallpapersAreMarkedAndRoundTrip() {
+        val natureScenes = WallpaperStyle.entries.filter { it.isNatureScene }
+        assertTrue(natureScenes.size >= 4)
+        assertTrue(WallpaperStyle.ALPINE_TWILIGHT.isNatureScene)
+        val cfg = ThemeConfig(wallpaperStyle = WallpaperStyle.AURORA_FOREST)
+        val restored = ThemeConfig.fromJson(cfg.toJson())
+        assertEquals(WallpaperStyle.AURORA_FOREST, restored.wallpaperStyle)
+    }
 }

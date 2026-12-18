@@ -226,9 +226,16 @@ class ThemeStudioActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_UP && event.keyCode == KeyEvent.KEYCODE_BACK && drawerHost.isOpen()) {
-            drawerHost.dismiss()
-            return true
+        if (event.action == KeyEvent.ACTION_UP && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (drawerHost.isOpen()) {
+                drawerHost.dismiss()
+                return true
+            }
+            if (sectionContainer.hasFocus()) {
+                if (leftNavCol.requestFocus()) {
+                    return true
+                }
+            }
         }
         return super.dispatchKeyEvent(event)
     }
@@ -367,9 +374,25 @@ class ThemeStudioActivity : AppCompatActivity() {
         }
         sectionContainer.addView(fontRow)
 
-        addHeading("Wallpaper & Background")
+        addHeading("Inbuilt Nature Wallpapers (Home & Aerial)")
+        val natureRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        WallpaperStyle.entries.filter { it.isNatureScene }.forEach { wp ->
+            natureRow.addView(TvGlassUi.makeIconPill(this, wp.displayName, TvIconKind.SCREENSAVER, tokens, lowRam, highlighted = themeConfig.wallpaperStyle == wp) {
+                updateThemeConfig { it.copy(wallpaperStyle = wp) }
+                rebuildAll()
+            })
+        }
+        sectionContainer.addView(natureRow)
+
+        addHeading("Studio Gradients & Custom Photo")
         val wpRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        WallpaperStyle.entries.filter { it != WallpaperStyle.CUSTOM_IMAGE }.forEach { wp ->
+        WallpaperStyle.entries.filter { !it.isNatureScene && it != WallpaperStyle.CUSTOM_IMAGE }.forEach { wp ->
             wpRow.addView(TvGlassUi.makeIconPill(this, wp.displayName, null, tokens, lowRam, highlighted = themeConfig.wallpaperStyle == wp) {
                 updateThemeConfig { it.copy(wallpaperStyle = wp) }
                 rebuildAll()

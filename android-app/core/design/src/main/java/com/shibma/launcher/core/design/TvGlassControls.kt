@@ -68,6 +68,7 @@ object TvGlassUi {
             isFocusable = true
             isClickable = true
             setCornerRadiusDp(22f)
+            setFocusScaleFactor(1.02f)
             applyTheme(tokens, lowRam)
             if (highlighted) {
                 setBrandTintColor(tokens.accentColor)
@@ -77,7 +78,7 @@ object TvGlassUi {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { marginEnd = dp(8) }
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(15), dp(8), dp(15), dp(8))
             setOnClickListener { onClick() }
         }
 
@@ -88,13 +89,13 @@ object TvGlassUi {
         if (iconKind != null) {
             row.addView(ImageView(context).apply {
                 setImageDrawable(TvVectorDrawable(iconKind, if (highlighted) tokens.accentColor else tokens.primaryTextColor))
-                layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(7) }
+                layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(7) }
             })
         }
         if (label.isNotBlank()) {
             row.addView(TextView(context).apply {
                 text = label
-                textSize = 12.5f
+                textSize = 13.5f
                 typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
                 setTextColor(if (highlighted) tokens.accentColor else tokens.primaryTextColor)
                 maxLines = 1
@@ -127,6 +128,7 @@ object TvGlassUi {
             isFocusable = true
             isClickable = true
             setCornerRadiusDp(16f)
+            setFocusScaleFactor(1.015f)
             applyTheme(tokens, lowRam)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -159,14 +161,14 @@ object TvGlassUi {
         }
         textCol.addView(TextView(context).apply {
             text = title
-            textSize = 14f
+            textSize = 14.5f
             typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
             setTextColor(tokens.primaryTextColor)
         })
         if (subtitle.isNotBlank()) {
             textCol.addView(TextView(context).apply {
                 text = subtitle
-                textSize = 11.5f
+                textSize = 12.5f
                 setTextColor(tokens.secondaryTextColor)
             })
         }
@@ -198,7 +200,7 @@ object TvGlassUi {
         var value = initial.coerceIn(min, max)
         val readout = TextView(context).apply {
             text = "$value$unitSuffix"
-            textSize = 13f
+            textSize = 13.5f
             typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
             setTextColor(tokens.accentColor)
         }
@@ -212,6 +214,7 @@ object TvGlassUi {
             isFocusable = true
             isClickable = true
             setCornerRadiusDp(16f)
+            setFocusScaleFactor(1.015f)
             applyTheme(tokens, lowRam)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -257,7 +260,7 @@ object TvGlassUi {
         }
         topRow.addView(TextView(context).apply {
             text = title
-            textSize = 13.5f
+            textSize = 14.5f
             typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
             setTextColor(tokens.primaryTextColor)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -267,7 +270,7 @@ object TvGlassUi {
         col.addView(track)
         col.addView(TextView(context).apply {
             text = "◀ / ▶ Adjust"
-            textSize = 10.5f
+            textSize = 11.5f
             setTextColor(tokens.secondaryTextColor)
         })
         card.addView(col)
@@ -291,6 +294,7 @@ object TvGlassUi {
             isFocusable = true
             isClickable = true
             setCornerRadiusDp(16f)
+            setFocusScaleFactor(1.015f)
             applyTheme(tokens, lowRam)
             if (selected) {
                 setBrandTintColor(tokens.accentColor)
@@ -455,19 +459,19 @@ class GlassSegmentedNavBar(context: Context) : LinearLayout(context) {
                 gravity = Gravity.CENTER
                 isFocusable = true
                 isClickable = true
-                setPadding(dp(13), dp(6), dp(13), dp(6))
+                setPadding(dp(14), dp(7), dp(14), dp(7))
                 layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                     if (idx > 0) marginStart = dp(2)
                 }
             }
             if (item.icon != null) {
                 tabBox.addView(ImageView(context).apply {
-                    layoutParams = LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(6) }
+                    layoutParams = LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(6) }
                 })
             }
             tabBox.addView(TextView(context).apply {
                 text = item.label
-                textSize = 12.5f
+                textSize = 13.5f
                 typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
                 maxLines = 1
             })
@@ -979,11 +983,14 @@ class GlassSideDrawerHost(
         hostFrame.addView(scrim)
         currentOverlay = scrim
 
-        // Keep floating pointer & soft focus lens above drawer scrim
         val toFront = ArrayList<View>()
+        var glideOverlay: TvFocusGlideOverlay? = null
         for (i in 0 until hostFrame.childCount) {
             val ch = hostFrame.getChildAt(i)
-            if (ch is TvFocusGlideOverlay || ch.javaClass.simpleName == "AirMouseOverlayView") {
+            if (ch is TvFocusGlideOverlay) {
+                glideOverlay = ch
+                toFront.add(ch)
+            } else if (ch.javaClass.simpleName == "AirMouseOverlayView") {
                 toFront.add(ch)
             }
         }
@@ -992,12 +999,17 @@ class GlassSideDrawerHost(
         if (!tokens.reduceMotion && tokens.animationSpeed > 0f && slidePx != 0f) {
             card.translationX = slidePx
             card.post {
+                glideOverlay?.syncNow()
                 card.animate()
                     .translationX(0f)
                     .setInterpolator(PathInterpolator(0.22f, 1f, 0.36f, 1f))
                     .setDuration(190L)
+                    .setUpdateListener { glideOverlay?.syncNow() }
+                    .withEndAction { glideOverlay?.syncNow() }
                     .start()
             }
+        } else {
+            card.post { glideOverlay?.syncNow() }
         }
     }
 }

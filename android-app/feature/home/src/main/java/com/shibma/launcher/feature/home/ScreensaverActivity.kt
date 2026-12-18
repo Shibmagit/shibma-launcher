@@ -25,6 +25,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.ColorUtils
 import com.shibma.launcher.core.design.LiquidGlassBackdropView
 import com.shibma.launcher.core.design.LiquidGlassCardView
+import com.shibma.launcher.core.design.ThemeConfig
 import com.shibma.launcher.core.design.ThemeEngine
 import com.shibma.launcher.core.design.ThemeTokens
 import com.shibma.launcher.core.design.TvTransitions
@@ -32,38 +33,58 @@ import com.shibma.launcher.core.design.WallpaperDecoder
 import com.shibma.launcher.core.design.WallpaperStyle
 import com.shibma.launcher.core.system.LowRamMonitor
 import com.shibma.launcher.core.system.ShibmaPrefs
+import kotlin.math.sin
 
 /**
- * Apple TV Aerial-inspired Ambient & Screensaver Mode:
- * - Zero bitmap animations: fluid aurora waves + lightweight geometric dust motes (< 1 KB RAM)
- * - Unboxed bottom-left ultra-light editorial clock, date & live cached weather summary
- * - Exits smoothly on any remote key press or screen touch
+ * Apple TV Aerial Nature & Ambient Screensaver:
+ * - Showcases inbuilt high-detail scenic nature wallpapers (Alpine Peaks, Northern Lights,
+ *   Pacific Horizon, Canyon Stars) or user wallpaper with subtle starlight motes
+ * - Press DPAD Left/Right to cycle nature scenes live; any other key returns smoothly to Home
  */
 class ScreensaverActivity : AppCompatActivity() {
+
+    private val natureScenes = listOf(
+        WallpaperStyle.ALPINE_TWILIGHT,
+        WallpaperStyle.AURORA_FOREST,
+        WallpaperStyle.OCEAN_HORIZON,
+        WallpaperStyle.DESERT_NIGHT
+    )
+    private var sceneIdx = 0
+    private var customBitmap: Bitmap? = null
+    private lateinit var baseConfig: ThemeConfig
+    private var lowRam = false
+    private lateinit var backdropView: LiquidGlassBackdropView
+    private lateinit var hintTextView: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val prefs = ShibmaPrefs(this)
         val snap = LowRamMonitor.readSnapshot(this)
-        val lowRam = prefs.resolveLowRamActive(snap.lowRamRecommended)
-        val cfg = prefs.getThemeConfig()
-        val wp: Bitmap? = if (cfg.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE && !cfg.customWallpaperUri.isNullOrBlank()) {
-            WallpaperDecoder.decodeSampled(this, cfg.customWallpaperUri!!, 1280, 720)
+        lowRam = prefs.resolveLowRamActive(snap.lowRamRecommended)
+        baseConfig = prefs.getThemeConfig()
+
+        sceneIdx = natureScenes.indexOf(baseConfig.wallpaperStyle).let { if (it >= 0) it else 0 }
+        customBitmap = if (baseConfig.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE && !baseConfig.customWallpaperUri.isNullOrBlank()) {
+            WallpaperDecoder.decodeSampled(this, baseConfig.customWallpaperUri!!, 1280, 720)
         } else {
             null
         }
-        val tokens = ThemeEngine.resolve(cfg, lowRamMode = lowRam)
+        val activeStyle = if (customBitmap != null) WallpaperStyle.CUSTOM_IMAGE else natureScenes[sceneIdx]
+        val tokens = ThemeEngine.resolve(
+            baseConfig.copy(wallpaperStyle = activeStyle, backgroundDimAlpha = 0.16f),
+            lowRamMode = lowRam
+        )
+
         val d = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * d).toInt()
 
         val root = FrameLayout(this)
-        root.addView(LiquidGlassBackdropView(this).apply { applyTheme(tokens, wp, lowRam) })
-        if (wp == null) {
-            root.addView(AerialHorizonView(this, tokens, lowRam))
-        }
+        backdropView = LiquidGlassBackdropView(this).apply { applyTheme(tokens, customBitmap, lowRam) }
+        root.addView(backdropView)
+        root.addView(AerialHorizonView(this, tokens, lowRam, showAuroraOverlay = customBitmap == null))
 
-        // Bottom-left Apple TV Aerial editorial typography
+        // Crisp bottom-left Apple TV editorial typography
         val infoCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(
@@ -77,31 +98,30 @@ class ScreensaverActivity : AppCompatActivity() {
         infoCol.addView(TextClock(this).apply {
             format12Hour = "h:mm"
             format24Hour = "HH:mm"
-            textSize = 76f
+            textSize = 78f
             typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
             setTextColor(Color.WHITE)
-            setShadowLayer(12f, 0f, 3f, Color.argb(140, 0, 0, 0))
+            setShadowLayer(4f, 0f, 2f, Color.argb(120, 0, 0, 0))
         })
         infoCol.addView(TextClock(this).apply {
             format12Hour = "EEEE, MMMM d · a"
             format24Hour = "EEEE, MMMM d"
-            textSize = 19f
+            textSize = 20f
             typeface = Typeface.create(tokens.fontTypeface, Typeface.NORMAL)
-            setTextColor(ColorUtils.blendARGB(Color.WHITE, tokens.accentColor, 0.35f))
-            setShadowLayer(8f, 0f, 2f, Color.argb(140, 0, 0, 0))
+            setTextColor(ColorUtils.blendARGB(Color.WHITE, tokens.accentColor, 0.25f))
+            setShadowLayer(2f, 0f, 1f, Color.argb(120, 0, 0, 0))
         })
         val cachedWeather = prefs.getCachedWeatherSummary()
         if (cachedWeather.isNotBlank()) {
             infoCol.addView(TextView(this).apply {
                 text = cachedWeather
-                textSize = 14f
-                setTextColor(Color.argb(215, 226, 232, 240))
+                textSize = 15f
+                setTextColor(Color.argb(230, 240, 246, 255))
                 setPadding(0, dp(6), 0, 0)
             })
         }
         root.addView(infoCol)
 
-        // Bottom-right subtle glass hint pill
         val hintPill = LiquidGlassCardView(this).apply {
             setCornerRadiusDp(22f)
             applyTheme(tokens, lowRam)
@@ -114,19 +134,40 @@ class ScreensaverActivity : AppCompatActivity() {
                 setMargins(dp(24), dp(24), dp(42), dp(42))
             }
         }
-        hintPill.addView(TextView(this).apply {
-            text = "Shibma Aerial Ambient · Press any key"
-            textSize = 12f
-            setTextColor(tokens.secondaryTextColor)
-        })
+        hintTextView = TextView(this).apply {
+            text = if (customBitmap != null) "Ambient Mode · Any key to exit"
+            else "${natureScenes[sceneIdx].displayName} · ◀ / ▶ Scene · OK/Back to exit"
+            textSize = 12.5f
+            setTextColor(Color.WHITE)
+        }
+        hintPill.addView(hintTextView)
         root.addView(hintPill)
 
         setContentView(root)
     }
 
+    private fun cycleNatureScene(delta: Int) {
+        if (customBitmap != null) {
+            TvTransitions.finishSmooth(this)
+            return
+        }
+        sceneIdx = (sceneIdx + delta + natureScenes.size) % natureScenes.size
+        val nextStyle = natureScenes[sceneIdx]
+        val nextTokens = ThemeEngine.resolve(
+            baseConfig.copy(wallpaperStyle = nextStyle, backgroundDimAlpha = 0.16f),
+            lowRamMode = lowRam
+        )
+        backdropView.applyTheme(nextTokens, null, lowRam)
+        hintTextView.text = "${nextStyle.displayName} · ◀ / ▶ Scene · OK/Back to exit"
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_UP) {
-            TvTransitions.finishSmooth(this)
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> cycleNatureScene(-1)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> cycleNatureScene(+1)
+                else -> TvTransitions.finishSmooth(this)
+            }
         }
         return true
     }
@@ -142,19 +183,19 @@ class ScreensaverActivity : AppCompatActivity() {
 private class AerialHorizonView(
     context: Context,
     private val tokens: ThemeTokens,
-    private val lowRam: Boolean
+    private val lowRam: Boolean,
+    private val showAuroraOverlay: Boolean
 ) : View(context) {
 
-    private val wavePaint1 = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val wavePaint2 = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val wavePath = Path()
     private var phase = 0.2f
     private var animator: ValueAnimator? = null
 
-    private val starX = FloatArray(26) { ((it * 73 + 19) % 100) / 100f }
-    private val starY = FloatArray(26) { ((it * 41 + 11) % 72) / 100f }
-    private val starR = FloatArray(26) { 1.2f + (it % 3) * 0.8f }
+    private val starX = FloatArray(22) { ((it * 73 + 19) % 100) / 100f }
+    private val starY = FloatArray(22) { ((it * 41 + 11) % 58) / 100f }
+    private val starR = FloatArray(22) { 1.1f + (it % 3) * 0.6f }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -183,68 +224,32 @@ private class AerialHorizonView(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        // Delicate floating stars / luminous motes
         for (i in starX.indices) {
-            val sx = ((starX[i] + phase * 0.015f) % 1f) * w
+            val sx = ((starX[i] + phase * 0.012f) % 1f) * w
             val sy = starY[i] * h
-            val twinkle = (0.45f + 0.55f * kotlin.math.sin(phase + i)).coerceIn(0.2f, 1f)
-            starPaint.color = Color.argb((125 * twinkle).toInt(), 255, 255, 255)
+            val twinkle = (0.4f + 0.6f * sin(phase + i)).coerceIn(0.2f, 1f)
+            starPaint.color = Color.argb((115 * twinkle).toInt(), 255, 255, 255)
             canvas.drawCircle(sx, sy, starR[i] * resources.displayMetrics.density, starPaint)
         }
 
-        // First fluid aurora horizon band
-        drawRibbon(
-            canvas = canvas,
-            paint = wavePaint1,
-            w = w,
-            h = h,
-            baseY = h * 0.56f,
-            amp = h * 0.09f,
-            freq = 1.6f,
-            phaseShift = phase,
-            cStart = ColorUtils.setAlphaComponent(tokens.accentColor, 68),
-            cEnd = ColorUtils.setAlphaComponent(tokens.secondaryAccentColor, 28)
-        )
-
-        // Second overlapping deeper prism horizon
-        drawRibbon(
-            canvas = canvas,
-            paint = wavePaint2,
-            w = w,
-            h = h,
-            baseY = h * 0.68f,
-            amp = h * 0.07f,
-            freq = 2.1f,
-            phaseShift = -phase * 0.85f + 1.2f,
-            cStart = ColorUtils.setAlphaComponent(tokens.secondaryAccentColor, 54),
-            cEnd = ColorUtils.setAlphaComponent(tokens.accentColor, 16)
-        )
-    }
-
-    private fun drawRibbon(
-        canvas: Canvas,
-        paint: Paint,
-        w: Float,
-        h: Float,
-        baseY: Float,
-        amp: Float,
-        freq: Float,
-        phaseShift: Float,
-        cStart: Int,
-        cEnd: Int
-    ) {
-        wavePath.reset()
-        wavePath.moveTo(0f, h)
-        val steps = 16
-        for (i in 0..steps) {
-            val frac = i.toFloat() / steps
-            val x = frac * w
-            val y = baseY + kotlin.math.sin(frac * freq * Math.PI.toFloat() + phaseShift) * amp
-            wavePath.lineTo(x, y)
+        if (showAuroraOverlay) {
+            wavePath.reset()
+            wavePath.moveTo(0f, h)
+            val baseY = h * 0.52f
+            val amp = h * 0.055f
+            for (i in 0..16) {
+                val frac = i / 16f
+                wavePath.lineTo(frac * w, baseY + sin(frac * 1.8f * Math.PI.toFloat() + phase) * amp)
+            }
+            wavePath.lineTo(w, h)
+            wavePath.close()
+            wavePaint.shader = LinearGradient(
+                0f, baseY - amp, 0f, h,
+                ColorUtils.setAlphaComponent(tokens.accentColor, 34),
+                Color.TRANSPARENT,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(wavePath, wavePaint)
         }
-        wavePath.lineTo(w, h)
-        wavePath.close()
-        paint.shader = LinearGradient(0f, baseY - amp, 0f, h, cStart, cEnd, Shader.TileMode.CLAMP)
-        canvas.drawPath(wavePath, paint)
     }
 }

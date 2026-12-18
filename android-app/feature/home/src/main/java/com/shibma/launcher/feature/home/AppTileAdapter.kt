@@ -180,13 +180,13 @@ class AppTileAdapter(
         card.addView(innerFrame)
         outerCol.addView(card)
 
-        // Apple tvOS signature title cleanly underneath the 16:9 squircle
+        // Apple tvOS signature crisp typography cleanly below the 16:9 squircle
         val labelView = TextView(parent.context).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_HORIZONTAL
-            textSize = if (iconSizeMode == IconSizeMode.LARGE) 13.5f else 12.5f
-            setShadowLayer(4f, 0f, 1.5f, Color.argb(150, 0, 0, 0))
+            textSize = if (iconSizeMode == IconSizeMode.LARGE) 14.5f else 13.5f
+            setShadowLayer(1.5f, 0f, 1f, Color.argb(125, 0, 0, 0))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -201,10 +201,10 @@ class AppTileAdapter(
         val app = items[position]
         holder.boundPackage = app.packageName
         holder.card.applyTheme(tokens, lowRamMode)
-        holder.labelView.typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
+        holder.labelView.typeface = Typeface.create(tokens.fontTypeface, Typeface.NORMAL)
         holder.labelView.text = app.label
         holder.labelView.setTextColor(tokens.primaryTextColor)
-        holder.labelView.alpha = 0.78f
+        holder.labelView.alpha = 0.80f
 
         val isLocked = app.packageName in lockedPackages
         val isPinned = app.packageName in pinnedPackages
@@ -228,7 +228,8 @@ class AppTileAdapter(
             true
         }
         holder.card.setOnFocusChangeListener { _, hasFocus ->
-            holder.labelView.alpha = if (hasFocus) 1.0f else 0.78f
+            holder.labelView.alpha = if (hasFocus) 1.0f else 0.80f
+            holder.labelView.typeface = Typeface.create(tokens.fontTypeface, if (hasFocus) Typeface.BOLD else Typeface.NORMAL)
             if (!tokens.reduceMotion && tokens.animationSpeed > 0f) {
                 holder.labelView.animate()
                     .translationY(if (hasFocus) 3f else 0f)

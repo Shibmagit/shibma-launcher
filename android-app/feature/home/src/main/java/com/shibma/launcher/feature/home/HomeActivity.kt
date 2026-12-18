@@ -4,7 +4,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -19,14 +18,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -95,16 +92,10 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var rightUtilsRow: LinearLayout
 
     private lateinit var heroShowcaseStage: LinearLayout
-    private lateinit var heroEyebrowView: TextView
     private lateinit var heroTitleView: TextView
     private lateinit var heroMetaView: TextView
-    private lateinit var heroLaunchBtn: LiquidGlassCardView
-    private lateinit var heroOptionsBtn: LiquidGlassCardView
-    private lateinit var heroAmbientBtn: LiquidGlassCardView
-    private lateinit var heroPreviewCard: LiquidGlassCardView
-    private lateinit var heroPreviewMeshBg: View
-    private lateinit var heroPreviewBanner: ImageView
-    private lateinit var heroPreviewIcon: ImageView
+    private lateinit var heroCtaRow: LinearLayout
+    private lateinit var bodyScroll: ScrollView
     private var focusedHeroApp: AppEntry? = null
 
     private lateinit var categoryBar: LinearLayout
@@ -197,8 +188,35 @@ class HomeActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         resetScreensaverTimer()
         if (event.action == KeyEvent.ACTION_UP) {
-            if (event.keyCode == KeyEvent.KEYCODE_BACK && drawerHost.isOpen()) {
-                drawerHost.dismiss()
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                when {
+                    drawerHost.isOpen() -> {
+                        drawerHost.dismiss()
+                        return true
+                    }
+                    searchFilter.isNotBlank() -> {
+                        searchFilter = ""
+                        filterAndDisplayApps()
+                        return true
+                    }
+                    selectedCategoryFilter != "ALL" -> {
+                        selectedCategoryFilter = "ALL"
+                        rebuildCategoryChips()
+                        filterAndDisplayApps()
+                        return true
+                    }
+                    selectedNavSection != "HOME" -> {
+                        selectedNavSection = "HOME"
+                        navCapsule.setActiveIndex(0, navTabs)
+                        updateLayoutModeVisibility()
+                        return true
+                    }
+                    ::bodyScroll.isInitialized && bodyScroll.scrollY > 24 -> {
+                        bodyScroll.smoothScrollTo(0, 0)
+                        navCapsule.requestFocus()
+                        return true
+                    }
+                }
                 return true
             }
             if (event.keyCode == KeyEvent.KEYCODE_MENU) {
@@ -242,8 +260,8 @@ class HomeActivity : AppCompatActivity() {
 
         contentLayer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
             setPadding(dp(24), dp(14), dp(24), dp(8))
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
@@ -252,10 +270,11 @@ class HomeActivity : AppCompatActivity() {
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            elevation = dp(18).toFloat()
             clipChildren = false
             clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(10)
+                bottomMargin = dp(8)
             }
         }
 
@@ -318,7 +337,7 @@ class HomeActivity : AppCompatActivity() {
         contentLayer.addView(headerRow)
 
         // Scrollable Cinema Stage Body (strictly clipped inside viewport so scrolled rows never cover headerRow!)
-        val bodyScroll = ScrollView(this).apply {
+        bodyScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             clipChildren = true
             clipToPadding = true
@@ -328,102 +347,51 @@ class HomeActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(0, dp(4), 0, dp(16))
+            setPadding(0, dp(2), 0, dp(18))
         }
 
-        // 2. Open Borderless Apple TV Top Shelf Showcase Stage (no glowing box frame around hero!)
+        // 2. Minimal Apple TV Spotlight Strip (clean white title, concise meta, 1-tap Pin & Options)
         heroShowcaseStage = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(12)
+                bottomMargin = dp(8)
             }
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(6), dp(4), dp(6), dp(6))
         }
         val heroLeftCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(24)
+                marginEnd = dp(16)
             }
-        }
-        heroEyebrowView = TextView(this).apply {
-            text = "★ TOP SHELF"
-            textSize = 11.5f
-            letterSpacing = 0.08f
-            maxLines = 1
         }
         heroTitleView = TextView(this).apply {
             text = "Shibma Launcher"
-            textSize = 29f
+            textSize = 23f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setShadowLayer(8f, 0f, 2f, Color.argb(150, 0, 0, 0))
-            setPadding(0, dp(2), 0, dp(2))
+            setShadowLayer(2f, 0f, 1f, Color.argb(120, 0, 0, 0))
         }
         heroMetaView = TextView(this).apply {
-            text = "Select any app below · Press OK to launch · Hold OK for folders & reorder"
-            textSize = 12.5f
+            text = "Press OK to launch · Hold OK to add to Top Shelf or organize"
+            textSize = 13f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setShadowLayer(6f, 0f, 1f, Color.argb(140, 0, 0, 0))
-            setPadding(0, 0, 0, dp(12))
+            setPadding(0, dp(2), 0, 0)
         }
-        val heroCtaRow = LinearLayout(this).apply {
+        heroLeftCol.addView(heroTitleView)
+        heroLeftCol.addView(heroMetaView)
+        heroShowcaseStage.addView(heroLeftCol)
+
+        heroCtaRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
         }
-        heroLaunchBtn = TvGlassUi.makeIconPill(this, "Launch", TvIconKind.LIVE_TV, tokens, lowRamPolicy.enabled, highlighted = true) {
-            focusedHeroApp?.let { handleLaunchApp(it) } ?: launchLiveTv()
-        }
-        heroOptionsBtn = TvGlassUi.makeIconPill(this, "Options", TvIconKind.QUICK_SETTINGS, tokens, lowRamPolicy.enabled) {
-            val target = focusedHeroApp ?: allDiscoveredApps.firstOrNull()
-            if (target != null) showAppActionsDrawer(target) else openControlCenter()
-        }
-        heroAmbientBtn = TvGlassUi.makeIconPill(this, "Aerial", TvIconKind.SCREENSAVER, tokens, lowRamPolicy.enabled) {
-            TvTransitions.startActivitySmooth(this, Intent(this, ScreensaverActivity::class.java))
-        }
-        heroCtaRow.addView(heroLaunchBtn)
-        heroCtaRow.addView(heroOptionsBtn)
-        heroCtaRow.addView(heroAmbientBtn)
-
-        heroLeftCol.addView(heroEyebrowView)
-        heroLeftCol.addView(heroTitleView)
-        heroLeftCol.addView(heroMetaView)
-        heroLeftCol.addView(heroCtaRow)
-        heroShowcaseStage.addView(heroLeftCol)
-
-        heroPreviewCard = LiquidGlassCardView(this).apply {
-            setCornerRadiusDp(22f)
-            setAlwaysHighlightGlass(false)
-            elevation = dp(14).toFloat()
-            layoutParams = LinearLayout.LayoutParams(dp(224), dp(126))
-        }
-        val previewFrame = FrameLayout(this).apply {
-            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        }
-        heroPreviewMeshBg = View(this).apply {
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        }
-        heroPreviewBanner = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            visibility = View.GONE
-        }
-        heroPreviewIcon = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER)
-        }
-        previewFrame.addView(heroPreviewMeshBg)
-        previewFrame.addView(heroPreviewBanner)
-        previewFrame.addView(heroPreviewIcon)
-        heroPreviewCard.addView(previewFrame)
-        heroShowcaseStage.addView(heroPreviewCard)
-
+        heroShowcaseStage.addView(heroCtaRow)
         bodyCol.addView(heroShowcaseStage)
 
         // 3. Category Pills + Folder / Sort Bar
@@ -451,8 +419,8 @@ class HomeActivity : AppCompatActivity() {
         val pinned = prefs.getPinnedPackages()
 
         dockHeaderView = TextView(this).apply {
-            text = "★ Top Shelf · Pinned Favourites"
-            textSize = 14f
+            text = "★ Top Shelf"
+            textSize = 15.5f
             setPadding(dp(4), dp(2), 0, dp(4))
         }
         bodyCol.addView(dockHeaderView)
@@ -487,8 +455,8 @@ class HomeActivity : AppCompatActivity() {
         bodyCol.addView(dockRecycler)
 
         recentHeaderView = TextView(this).apply {
-            text = "Continue · Recently Opened"
-            textSize = 14f
+            text = "Continue"
+            textSize = 15.5f
             setPadding(dp(4), dp(2), 0, dp(4))
         }
         bodyCol.addView(recentHeaderView)
@@ -524,7 +492,7 @@ class HomeActivity : AppCompatActivity() {
 
         gridHeaderView = TextView(this).apply {
             text = "All Applications"
-            textSize = 14f
+            textSize = 15.5f
             setPadding(dp(4), dp(2), 0, dp(4))
         }
         bodyCol.addView(gridHeaderView)
@@ -573,10 +541,6 @@ class HomeActivity : AppCompatActivity() {
     private fun applyCurrentConfigurationToUi() {
         backdropView.applyTheme(tokens, wallpaper = decodedWallpaper, lowRamMode = lowRamPolicy.enabled)
         focusOverlay.applyTheme(tokens, enableGlide = prefs.isFocusGlideEnabled())
-        heroPreviewCard.applyTheme(tokens, lowRamPolicy.enabled)
-        heroLaunchBtn.applyTheme(tokens, lowRamPolicy.enabled)
-        heroOptionsBtn.applyTheme(tokens, lowRamPolicy.enabled)
-        heroAmbientBtn.applyTheme(tokens, lowRamPolicy.enabled)
         navCapsule.post { navCapsule.refreshFrosted() }
 
         val boldFont = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
@@ -603,11 +567,10 @@ class HomeActivity : AppCompatActivity() {
             weatherInlineView.visibility = View.GONE
         }
 
-        heroEyebrowView.setTextColor(tokens.accentColor)
-        heroEyebrowView.typeface = boldFont
-        heroTitleView.typeface = Typeface.create("sans-serif-light", Typeface.BOLD)
+        heroTitleView.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         heroTitleView.setTextColor(tokens.primaryTextColor)
         heroMetaView.setTextColor(tokens.secondaryTextColor)
+        rebuildHeroActions()
 
         dockHeaderView.typeface = boldFont
         dockHeaderView.setTextColor(tokens.primaryTextColor)
@@ -722,47 +685,55 @@ class HomeActivity : AppCompatActivity() {
         appGridRecycler.visibility = if (showGrid) View.VISIBLE else View.GONE
     }
 
-    private fun updateHeroSpotlight(entry: AppEntry, banner: Bitmap?, icon: Bitmap?, brandColor: Int) {
+    private fun rebuildHeroActions() {
+        val target = focusedHeroApp
+        val isPinned = target != null && target.packageName in prefs.getPinnedPackages()
+        heroCtaRow.removeAllViews()
+        heroCtaRow.addView(
+            TvGlassUi.makeIconPill(
+                context = this,
+                label = if (isPinned) "★ In Top Shelf" else "Add to Top Shelf",
+                iconKind = TvIconKind.STAR,
+                tokens = tokens,
+                lowRam = lowRamPolicy.enabled,
+                highlighted = isPinned
+            ) {
+                val app = focusedHeroApp ?: allDiscoveredApps.firstOrNull() ?: return@makeIconPill
+                val nowPinned = prefs.togglePinnedPackage(app.packageName)
+                Toast.makeText(
+                    this,
+                    if (nowPinned) "${app.label} added to Top Shelf" else "${app.label} removed from Top Shelf",
+                    Toast.LENGTH_SHORT
+                ).show()
+                filterAndDisplayApps()
+                rebuildHeroActions()
+            }
+        )
+        heroCtaRow.addView(
+            TvGlassUi.makeIconPill(this, "Options", TvIconKind.QUICK_SETTINGS, tokens, lowRamPolicy.enabled) {
+                val app = focusedHeroApp ?: allDiscoveredApps.firstOrNull()
+                if (app != null) showAppActionsDrawer(app) else openControlCenter()
+            }
+        )
+    }
+
+    private fun updateHeroSpotlight(entry: AppEntry, @Suppress("UNUSED_PARAMETER") banner: Bitmap?, @Suppress("UNUSED_PARAMETER") icon: Bitmap?, brandColor: Int) {
+        val pkgChanged = focusedHeroApp?.packageName != entry.packageName
         focusedHeroApp = entry
         backdropView.setReactiveFocusAccent(brandColor, lowRamPolicy.enabled)
-        heroPreviewCard.setBrandTintColor(brandColor)
 
         val isPinned = entry.packageName in prefs.getPinnedPackages()
-        val eyebrow = when {
-            isPinned -> "★ PINNED TOP SHELF"
-            entry.isTvLeanback -> "ANDROID TV SHOWCASE"
-            else -> "SHIBMA SPOTLIGHT"
-        }
-        heroEyebrowView.text = eyebrow
-        heroTitleView.text = entry.label
+        val typeTag = if (isPinned) "★ Top Shelf" else if (entry.isTvLeanback) "Android TV" else "App"
         val sizeStr = if (entry.apkSizeMb > 0.1f) String.format(" · %.1f MB", entry.apkSizeMb) else ""
-        heroMetaView.text = "${entry.packageName} · v${entry.versionName.ifBlank { "?" }}$sizeStr · Hold OK to organize"
+        heroTitleView.text = entry.label
+        heroMetaView.text = "$typeTag · v${entry.versionName.ifBlank { "?" }}$sizeStr · Hold OK to Pin or Organize"
 
-        if (banner != null) {
-            heroPreviewBanner.setImageBitmap(banner)
-            heroPreviewBanner.visibility = View.VISIBLE
-            heroPreviewMeshBg.visibility = View.GONE
-            heroPreviewIcon.visibility = View.GONE
-        } else {
-            heroPreviewBanner.visibility = View.GONE
-            heroPreviewMeshBg.visibility = View.VISIBLE
-            heroPreviewIcon.visibility = View.VISIBLE
-            heroPreviewIcon.setImageBitmap(icon)
-            val grad = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    ColorUtils.blendARGB(brandColor, 0xFF1A2236.toInt(), 0.35f),
-                    ColorUtils.blendARGB(brandColor, 0xFF070B14.toInt(), 0.72f)
-                )
-            )
-            heroPreviewMeshBg.background = grad
-        }
-
-        if (!tokens.reduceMotion && tokens.animationSpeed > 0f) {
-            heroTitleView.alpha = 0.55f
-            heroPreviewCard.alpha = 0.70f
-            heroTitleView.animate().alpha(1f).setDuration(175L).start()
-            heroPreviewCard.animate().alpha(1f).setDuration(175L).start()
+        if (pkgChanged) {
+            rebuildHeroActions()
+            if (!tokens.reduceMotion && tokens.animationSpeed > 0f) {
+                heroTitleView.alpha = 0.65f
+                heroTitleView.animate().alpha(1f).setDuration(150L).start()
+            }
         }
     }
 
@@ -1079,13 +1050,14 @@ class HomeActivity : AppCompatActivity() {
 
         val list = arrayListOf(
             DrawerActionItem(
-                title = if (isPinned) "Unpin from Top Shelf" else "Pin to Top Shelf",
-                subtitle = "Feature prominently below Spotlight",
+                title = if (isPinned) "Remove from Top Shelf" else "★ Add to Top Shelf",
+                subtitle = if (isPinned) "Unpin from featured Top Shelf dock" else "Pin to featured Apple TV Top Shelf dock",
                 icon = TvIconKind.STAR,
                 selected = isPinned
             ) {
                 prefs.togglePinnedPackage(entry.packageName)
                 filterAndDisplayApps()
+                rebuildHeroActions()
             }
         )
         if (isPinned) {

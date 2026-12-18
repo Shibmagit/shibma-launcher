@@ -44,6 +44,7 @@ class LiquidGlassCardView @JvmOverloads constructor(
     private var tintOverrideColor: Int? = null
     private var alwaysShowPrismaticRim = false
     private var highlightOnChildFocus = false
+    private var customFocusScale = 1.06f
 
     private var backdropSource: View? = null
     private var frostedBackdropBitmap: Bitmap? = null
@@ -51,6 +52,7 @@ class LiquidGlassCardView @JvmOverloads constructor(
     private var focusProgress: Float = 0f
     private var sweepPhase: Float = -0.5f
     private var isPressedDown = false
+    private var longClickTriggered = false
 
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val tintOverlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -135,7 +137,11 @@ class LiquidGlassCardView @JvmOverloads constructor(
 
     fun getResolvedCornerPx(): Float = resolvedCornerPx()
 
-    fun getFocusScaleFactor(): Float = if (!animateFocus) 1.0f else 1.072f
+    fun setFocusScaleFactor(scale: Float) {
+        customFocusScale = scale.coerceIn(1.0f, 1.12f)
+    }
+
+    fun getFocusScaleFactor(): Float = if (!animateFocus) 1.0f else customFocusScale
 
     fun setHighlightOnChildFocus(enabled: Boolean) {
         highlightOnChildFocus = enabled
@@ -207,8 +213,18 @@ class LiquidGlassCardView @JvmOverloads constructor(
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (animateFocus && isClickable && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)) {
-            if (!isPressedDown) {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+            if (event?.repeatCount == 0) {
+                longClickTriggered = false
+            }
+            if (isLongClickable && event != null && event.repeatCount >= 4 && !longClickTriggered) {
+                longClickTriggered = true
+                isPressedDown = false
+                applyTransformForState(isActivelyFocused(), false)
+                performLongClick()
+                return true
+            }
+            if (animateFocus && isClickable && !isPressedDown) {
                 isPressedDown = true
                 applyTransformForState(isActivelyFocused(), true)
             }
@@ -217,10 +233,16 @@ class LiquidGlassCardView @JvmOverloads constructor(
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
-        if (isPressedDown && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)) {
-            isPressedDown = false
-            applyTransformForState(isActivelyFocused(), false)
-            triggerSpecularGlint(continuous = false)
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+            if (isPressedDown) {
+                isPressedDown = false
+                applyTransformForState(isActivelyFocused(), false)
+                triggerSpecularGlint(continuous = false)
+            }
+            if (longClickTriggered) {
+                longClickTriggered = false
+                return true
+            }
         }
         return super.onKeyUp(keyCode, event)
     }
@@ -247,13 +269,13 @@ class LiquidGlassCardView @JvmOverloads constructor(
         if (!animateFocus || (!isFocusable && !isClickable)) return
         val speed = tokens.animationSpeed.coerceIn(0.6f, 1.8f)
         val targetScale = when {
-            pressedNow -> 0.955f
-            focusedNow -> 1.072f
+            pressedNow -> 0.962f
+            focusedNow -> customFocusScale
             else -> 1.0f
         }
         val targetLiftY = when {
             pressedNow -> dp(0.5f)
-            focusedNow && tokens.parallaxTilt -> -dp(3.0f)
+            focusedNow && tokens.parallaxTilt && customFocusScale >= 1.04f -> -dp(2.5f)
             else -> 0f
         }
         val dur = when {

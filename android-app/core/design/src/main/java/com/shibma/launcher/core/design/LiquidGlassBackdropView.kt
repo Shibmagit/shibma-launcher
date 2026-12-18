@@ -100,6 +100,7 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
             visibility == View.VISIBLE &&
             tokens.animationSpeed > 0.05f &&
             tokens.wallpaperStyle != WallpaperStyle.DEEP_OBSIDIAN &&
+            !tokens.wallpaperStyle.isNatureScene &&
             wallpaperBitmap == null
 
         if (!shouldAnimate) {
@@ -149,11 +150,32 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
             return
         }
 
+        if (tokens.wallpaperStyle.isNatureScene) {
+            val natureBmp = NatureWallpaperRenderer.getOrRender(
+                style = tokens.wallpaperStyle,
+                accentHint = activeGlowColor,
+                lowRam = tokens.lowRamMode
+            )
+            if (natureBmp != null && !natureBmp.isRecycled) {
+                srcRect.set(0, 0, natureBmp.width, natureBmp.height)
+                dstRect.set(0, 0, width, height)
+                canvas.drawBitmap(natureBmp, srcRect, dstRect, bgPaint)
+                val dimAlpha = (tokens.backgroundDimAlpha.coerceIn(0.10f, 0.78f) * 255f).toInt()
+                canvas.drawColor(Color.argb(dimAlpha, 4, 8, 18))
+                drawCinemaVignette(canvas)
+                return
+            }
+        }
+
         val w = width.toFloat()
         val h = height.toFloat()
         val glow = tokens.glass.ambientGlow.coerceIn(0f, 1.5f)
         when (tokens.wallpaperStyle) {
-            WallpaperStyle.DEEP_OBSIDIAN -> Unit
+            WallpaperStyle.DEEP_OBSIDIAN,
+            WallpaperStyle.ALPINE_TWILIGHT,
+            WallpaperStyle.AURORA_FOREST,
+            WallpaperStyle.OCEAN_HORIZON,
+            WallpaperStyle.DESERT_NIGHT -> Unit
             WallpaperStyle.AURORA_WAVE -> {
                 bgPaint.shader = LinearGradient(
                     0f,
