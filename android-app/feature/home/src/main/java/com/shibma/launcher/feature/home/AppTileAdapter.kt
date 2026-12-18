@@ -211,7 +211,7 @@ class AppTileAdapter(
         holder.boundPackage = app.packageName
         holder.card.tag = app
         holder.card.applyTheme(tokens, lowRamMode)
-        holder.outerCol.alpha = if (draggedPackage == app.packageName) 0.42f else 1.0f
+        holder.itemView.alpha = if (draggedPackage == app.packageName) 0.42f else 1.0f
         holder.labelView.typeface = Typeface.create(tokens.fontTypeface, Typeface.NORMAL)
         holder.labelView.text = app.label
         holder.labelView.setTextColor(tokens.primaryTextColor)
