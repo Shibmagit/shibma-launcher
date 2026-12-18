@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.shibma.launcher.core.design.LiquidGlassCardView
 import com.shibma.launcher.core.design.ThemeTokens
 import com.shibma.launcher.core.system.AppEntry
+import com.shibma.launcher.core.system.IconSizeMode
 import com.shibma.launcher.core.system.LowRamMonitor
 import java.util.concurrent.Executors
 
@@ -23,10 +24,13 @@ class AppTileAdapter(
     private val compactDockMode: Boolean,
     private var tokens: ThemeTokens,
     private var lowRamMode: Boolean,
+    private var iconSizeMode: IconSizeMode,
+    private var lockedPackages: Set<String>,
     private var maxIconPx: Int,
     private var iconCache: LruCache<String, Bitmap>,
     private val onAppClick: (AppEntry) -> Unit,
-    private val onAppLongClick: (AppEntry) -> Unit
+    private val onAppLongClick: (AppEntry) -> Unit,
+    private val onAppFocused: ((AppEntry) -> Unit)? = null
 ) : RecyclerView.Adapter<AppTileAdapter.TileViewHolder>() {
 
     private var items: List<AppEntry> = emptyList()
@@ -38,9 +42,16 @@ class AppTileAdapter(
         notifyDataSetChanged()
     }
 
-    fun updateTheme(newTokens: ThemeTokens, isLowRam: Boolean) {
+    fun updateVisuals(
+        newTokens: ThemeTokens,
+        isLowRam: Boolean,
+        newIconSizeMode: IconSizeMode,
+        newLockedPackages: Set<String>
+    ) {
         tokens = newTokens
         lowRamMode = isLowRam
+        iconSizeMode = newIconSizeMode
+        lockedPackages = newLockedPackages
         notifyDataSetChanged()
     }
 
@@ -54,14 +65,16 @@ class AppTileAdapter(
         val d = parent.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * d).toInt()
 
+        val tileH = if (compactDockMode) dp(iconSizeMode.tileHeightDp - 14) else dp(iconSizeMode.tileHeightDp)
+        val iconPx = if (compactDockMode) dp(iconSizeMode.iconDp - 6) else dp(iconSizeMode.iconDp)
+
         val card = LiquidGlassCardView(parent.context).apply {
             isFocusable = true
             isFocusableInTouchMode = false
             isClickable = true
-            setCornerRadiusDp(16f)
             layoutParams = RecyclerView.LayoutParams(
-                if (compactDockMode) dp(132) else ViewGroup.LayoutParams.MATCH_PARENT,
-                if (compactDockMode) dp(104) else dp(120)
+                if (compactDockMode) dp(136) else ViewGroup.LayoutParams.MATCH_PARENT,
+                tileH
             ).apply {
                 val m = dp(6)
                 setMargins(m, m, m, m)
@@ -78,10 +91,9 @@ class AppTileAdapter(
             )
         }
 
-        val iconSize = if (compactDockMode) dp(44) else dp(52)
         val iconView = ImageView(parent.context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply {
+            layoutParams = LinearLayout.LayoutParams(iconPx, iconPx).apply {
                 bottomMargin = dp(8)
             }
         }
@@ -103,13 +115,17 @@ class AppTileAdapter(
         val app = items[position]
         holder.boundPackage = app.packageName
         holder.card.applyTheme(tokens, lowRamMode)
-        holder.labelView.text = app.label
+        holder.labelView.typeface = tokens.fontTypeface
+        holder.labelView.text = if (app.packageName in lockedPackages) "🔒 ${app.label}" else app.label
         holder.labelView.setTextColor(tokens.primaryTextColor)
 
         holder.card.setOnClickListener { onAppClick(app) }
         holder.card.setOnLongClickListener {
             onAppLongClick(app)
             true
+        }
+        holder.card.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) onAppFocused?.invoke(app)
         }
 
         val cached = iconCache.get(app.packageName)

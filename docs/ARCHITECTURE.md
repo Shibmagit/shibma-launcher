@@ -10,14 +10,15 @@ Chosen UI architecture:
 - **Modular Gradle structure**:
 
 ```text
-:app                  -> Launcher Activity manifest, Application memory trim dispatch
-  ├── :core:design    -> ThemeEngine, GlassConfig, LiquidGlassCardView (Legacy + Advanced hooks)
-  ├── :core:system    -> LowRamMonitor, AppDiscoveryRepository, DeviceInfoProvider, StockLauncherGuard
+:app                  -> Launcher Activity manifest, FileProvider & memory trim dispatch
+  ├── :core:design    -> ThemeEngine, WallpaperDecoder, GlassConfig, LiquidGlassCardView & BackdropView
+  ├── :core:system    -> LowRamMonitor, ShibmaPrefs, BackupRestoreManager, WeatherRepository, AppDiscovery, DeviceInfo, StockGuard
   └── :feature:
-        ├── home      -> HomeActivity (720p TV grid, dock, dashboard, D-pad focus controller)
-        ├── store     -> ShibmaStoreActivity + AppListing/Compatibility models (Phase 4 ready)
-        ├── devicentre-> DeviceCentreActivity + Stock Recovery tools
-        └── remote    -> AirMouseOverlayView + PointerTheme + InputBridge contracts
+        ├── home      -> HomeActivity (5 layouts, categories, dock, recents, PIN lock), AppManagerActivity, ScreensaverActivity
+        ├── studio    -> ThemeStudioActivity (12 glass sliders, wallpaper picker, fonts, JSON theme & backup/restore)
+        ├── store     -> ShibmaStoreActivity, Repo JSON loader, ApkVerificationAndInstaller (SHA-256, cert & permissions check)
+        ├── devicentre-> DeviceCentreActivity, FileManagerActivity & QR PhoneCompanionActivity
+        └── remote    -> AirMouseOverlayView, InputSettingsActivity, CaroBridgeServer & optional Accessibility service
 ```
 
 ---

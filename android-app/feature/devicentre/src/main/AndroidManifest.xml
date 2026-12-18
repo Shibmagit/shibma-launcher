@@ -5,5 +5,13 @@
             android:name=".DeviceCentreActivity"
             android:exported="false"
             android:label="Shibma Device Centre" />
+        <activity
+            android:name=".FileManagerActivity"
+            android:exported="false"
+            android:label="Shibma File Manager" />
+        <activity
+            android:name=".PhoneCompanionActivity"
+            android:exported="false"
+            android:label="Shibma Phone Companion" />
     </application>
 </manifest>

@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application />
+    <application>
+        <activity
+            android:name=".AppManagerActivity"
+            android:exported="false"
+            android:label="Application Manager" />
+        <activity
+            android:name=".ScreensaverActivity"
+            android:exported="false"
+            android:label="Shibma Ambient Screensaver" />
+    </application>
 </manifest>

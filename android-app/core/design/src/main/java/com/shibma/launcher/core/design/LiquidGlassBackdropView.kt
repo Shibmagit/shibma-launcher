@@ -1,0 +1,185 @@
+package com.shibma.launcher.core.design
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
+import android.util.AttributeSet
+import android.view.View
+import android.view.animation.LinearInterpolator
+import androidx.core.graphics.ColorUtils
+
+/**
+ * Full-screen adaptive wallpaper & ambient gradient backdrop view.
+ *
+ * - Legacy Glass (API 24+): hardware-accelerated Canvas aurora orbs / grid or downsampled wallpaper
+ * - Advanced Glass (API 31+): optionally applies real GPU RenderEffect blur to the backdrop layer
+ * - Low RAM Mode: freezes orbital drift cleanly with zero Animator overhead
+ */
+class LiquidGlassBackdropView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
+
+    private var tokens: ThemeTokens = ThemeEngine.resolve()
+    private var wallpaperBitmap: Bitmap? = null
+    private var driftPhase = 0.25f
+    private var driftAnimator: ValueAnimator? = null
+
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val srcRect = Rect()
+    private val dstRect = Rect()
+
+    fun applyTheme(newTokens: ThemeTokens, wallpaper: Bitmap? = null, lowRamMode: Boolean = false) {
+        tokens = newTokens
+        wallpaperBitmap = wallpaper
+        applyAdvancedGpuBlurIfEnabled(lowRamMode)
+        updateDriftAnimation(lowRamMode)
+        invalidate()
+    }
+
+    private fun applyAdvancedGpuBlurIfEnabled(lowRamMode: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val blurDp = tokens.glass.blurRadiusDp
+        val useAdvancedBlur = !lowRamMode &&
+            tokens.glass.profile == GlassProfile.ADVANCED_GPU &&
+            blurDp > 0.5f &&
+            wallpaperBitmap != null
+        if (useAdvancedBlur) {
+            val px = (blurDp * resources.displayMetrics.density).coerceIn(1f, 48f)
+            setRenderEffect(RenderEffect.createBlurEffect(px, px, Shader.TileMode.CLAMP))
+        } else {
+            setRenderEffect(null)
+        }
+    }
+
+    private fun updateDriftAnimation(lowRamMode: Boolean) {
+        val shouldAnimate = !lowRamMode &&
+            isAttachedToWindow &&
+            visibility == View.VISIBLE &&
+            tokens.animationSpeed > 0.05f &&
+            tokens.wallpaperStyle != WallpaperStyle.DEEP_OBSIDIAN &&
+            wallpaperBitmap == null
+
+        if (!shouldAnimate) {
+            driftAnimator?.cancel()
+            driftAnimator = null
+            return
+        }
+        if (driftAnimator?.isRunning == true) return
+        driftAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = (16000f / tokens.animationSpeed.coerceIn(0.3f, 2f)).toLong()
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                driftPhase = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        updateDriftAnimation(lowRamMode = tokens.animationSpeed <= 0f)
+    }
+
+    override fun onDetachedFromWindow() {
+        driftAnimator?.cancel()
+        driftAnimator = null
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
+
+        canvas.drawColor(tokens.backgroundColor)
+        val wp = wallpaperBitmap
+        if (wp != null && !wp.isRecycled && tokens.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE) {
+            srcRect.set(0, 0, wp.width, wp.height)
+            dstRect.set(0, 0, width, height)
+            canvas.drawBitmap(wp, srcRect, dstRect, bgPaint)
+            val dimAlpha = (tokens.backgroundDimAlpha.coerceIn(0f, 0.9f) * 255f).toInt()
+            canvas.drawColor(Color.argb(dimAlpha, 0, 0, 0))
+            return
+        }
+
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val glow = tokens.glass.ambientGlow.coerceIn(0f, 1.5f)
+        when (tokens.wallpaperStyle) {
+            WallpaperStyle.DEEP_OBSIDIAN -> Unit
+            WallpaperStyle.AURORA_WAVE -> {
+                bgPaint.shader = LinearGradient(
+                    0f,
+                    0f,
+                    w,
+                    h,
+                    intArrayOf(
+                        tokens.backgroundColor,
+                        ColorUtils.setAlphaComponent(tokens.accentColor, (78 * glow).toInt().coerceIn(0, 180)),
+                        ColorUtils.setAlphaComponent(tokens.secondaryAccentColor, (64 * glow).toInt().coerceIn(0, 160)),
+                        tokens.backgroundColor
+                    ),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawRect(0f, 0f, w, h, bgPaint)
+                bgPaint.shader = null
+            }
+            WallpaperStyle.CYBER_GRID -> {
+                drawOrb(canvas, w * 0.2f, h * 0.2f, w * 0.48f, ColorUtils.setAlphaComponent(tokens.accentColor, (85 * glow).toInt().coerceIn(0, 190)))
+                drawOrb(canvas, w * 0.8f, h * 0.78f, w * 0.52f, ColorUtils.setAlphaComponent(tokens.secondaryAccentColor, (80 * glow).toInt().coerceIn(0, 180)))
+                gridPaint.color = ColorUtils.setAlphaComponent(tokens.accentColor, 34)
+                gridPaint.strokeWidth = 1f * resources.displayMetrics.density
+                val step = 64f * resources.displayMetrics.density
+                var x = step
+                while (x < w) {
+                    canvas.drawLine(x, 0f, x, h, gridPaint)
+                    x += step
+                }
+                var y = step
+                while (y < h) {
+                    canvas.drawLine(0f, y, w, y, gridPaint)
+                    y += step
+                }
+            }
+            WallpaperStyle.AMBIENT_ORBS, WallpaperStyle.CUSTOM_IMAGE -> {
+                val c1x = w * (0.16f + 0.16f * driftPhase)
+                val c1y = h * (0.20f + 0.08f * driftPhase)
+                val c2x = w * (0.84f - 0.18f * driftPhase)
+                val c2y = h * (0.58f - 0.10f * driftPhase)
+                val c3x = w * (0.40f + 0.22f * driftPhase)
+                val c3y = h * 0.86f
+                drawOrb(canvas, c1x, c1y, w * 0.52f, ColorUtils.setAlphaComponent(tokens.accentColor, (96 * glow).toInt().coerceIn(0, 200)))
+                drawOrb(canvas, c2x, c2y, w * 0.56f, ColorUtils.setAlphaComponent(tokens.secondaryAccentColor, (82 * glow).toInt().coerceIn(0, 190)))
+                drawOrb(canvas, c3x, c3y, w * 0.44f, ColorUtils.setAlphaComponent(0xFF0EA5E9.toInt(), (66 * glow).toInt().coerceIn(0, 160)))
+            }
+        }
+    }
+
+    private fun drawOrb(canvas: Canvas, cx: Float, cy: Float, radius: Float, centerColor: Int) {
+        if (Color.alpha(centerColor) <= 2) return
+        orbPaint.shader = RadialGradient(
+            cx,
+            cy,
+            radius.coerceAtLeast(10f),
+            centerColor,
+            Color.TRANSPARENT,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(cx, cy, radius, orbPaint)
+    }
+}

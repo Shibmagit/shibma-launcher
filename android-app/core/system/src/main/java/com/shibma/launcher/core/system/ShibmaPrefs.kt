@@ -1,0 +1,273 @@
+package com.shibma.launcher.core.system
+
+import android.content.Context
+import com.shibma.launcher.core.design.ThemeConfig
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+
+enum class HomeLayoutMode(val displayName: String) {
+    MODULAR("Modular Dashboard"),
+    MINIMAL_GRID("Minimal App Grid"),
+    HORIZONTAL_DOCK("Horizontal Dock Spotlight"),
+    FULL_DRAWER("Full-Screen App Drawer"),
+    CONTENT_DASHBOARD("Content Dashboard")
+}
+
+enum class AppSortOrder(val displayName: String) {
+    NAME_ASC("A → Z"),
+    NAME_DESC("Z → A"),
+    RECENTLY_USED("Recently Used"),
+    RECENTLY_INSTALLED("Recently Installed")
+}
+
+enum class IconSizeMode(val displayName: String, val tileHeightDp: Int, val iconDp: Int) {
+    COMPACT("Compact", 98, 40),
+    MEDIUM("Standard", 118, 50),
+    LARGE("Theatre Large", 136, 62)
+}
+
+enum class LowRamPreference(val displayName: String) {
+    AUTO("Auto (Recommended)"),
+    FORCE_ON("Always On"),
+    FORCE_OFF("Off (Full Effects)")
+}
+
+/**
+ * Unified persistent store for Shibma Launcher across Home, Theme Studio, Store, Remote & Utilities.
+ */
+class ShibmaPrefs(context: Context) {
+
+    private val prefs = context.getSharedPreferences("shibma_launcher_v2", Context.MODE_PRIVATE)
+
+    fun getThemeConfig(): ThemeConfig {
+        val raw = prefs.getString("theme_config_json", null)
+        return if (raw.isNullOrBlank()) ThemeConfig() else runCatching { ThemeConfig.fromJson(raw) }.getOrDefault(ThemeConfig())
+    }
+
+    fun saveThemeConfig(config: ThemeConfig) {
+        prefs.edit().putString("theme_config_json", config.toJson()).apply()
+    }
+
+    fun getLayoutMode(): HomeLayoutMode =
+        enumOrDefault(prefs.getString("home_layout", null), HomeLayoutMode.MODULAR)
+
+    fun setLayoutMode(mode: HomeLayoutMode) {
+        prefs.edit().putString("home_layout", mode.name).apply()
+    }
+
+    fun getGridColumns(): Int = prefs.getInt("grid_columns", 5).coerceIn(3, 8)
+
+    fun setGridColumns(cols: Int) {
+        prefs.edit().putInt("grid_columns", cols.coerceIn(3, 8)).apply()
+    }
+
+    fun getIconSizeMode(): IconSizeMode =
+        enumOrDefault(prefs.getString("icon_size_mode", null), IconSizeMode.MEDIUM)
+
+    fun setIconSizeMode(mode: IconSizeMode) {
+        prefs.edit().putString("icon_size_mode", mode.name).apply()
+    }
+
+    fun getSortOrder(): AppSortOrder =
+        enumOrDefault(prefs.getString("sort_order", null), AppSortOrder.NAME_ASC)
+
+    fun setSortOrder(order: AppSortOrder) {
+        prefs.edit().putString("sort_order", order.name).apply()
+    }
+
+    fun getLowRamPreference(): LowRamPreference =
+        enumOrDefault(prefs.getString("low_ram_pref", null), LowRamPreference.AUTO)
+
+    fun setLowRamPreference(pref: LowRamPreference) {
+        prefs.edit().putString("low_ram_pref", pref.name).apply()
+    }
+
+    fun resolveLowRamActive(hardwareRecommends: Boolean): Boolean = when (getLowRamPreference()) {
+        LowRamPreference.AUTO -> hardwareRecommends
+        LowRamPreference.FORCE_ON -> true
+        LowRamPreference.FORCE_OFF -> false
+    }
+
+    // Dashboard visibility toggles
+    fun showClockSection(): Boolean = prefs.getBoolean("dash_clock", true)
+    fun setShowClockSection(v: Boolean) = prefs.edit().putBoolean("dash_clock", v).apply()
+    fun showStatusMetrics(): Boolean = prefs.getBoolean("dash_metrics", true)
+    fun setShowStatusMetrics(v: Boolean) = prefs.edit().putBoolean("dash_metrics", v).apply()
+    fun showWeatherSection(): Boolean = prefs.getBoolean("dash_weather", false)
+    fun setShowWeatherSection(v: Boolean) = prefs.edit().putBoolean("dash_weather", v).apply()
+    fun showRecentRow(): Boolean = prefs.getBoolean("dash_recent", true)
+    fun setShowRecentRow(v: Boolean) = prefs.edit().putBoolean("dash_recent", v).apply()
+    fun showDockSection(): Boolean = prefs.getBoolean("dash_dock", true)
+    fun setShowDockSection(v: Boolean) = prefs.edit().putBoolean("dash_dock", v).apply()
+
+    // Weather caching
+    fun getWeatherCity(): String = prefs.getString("weather_city", "27.7172,85.3240") ?: "27.7172,85.3240"
+    fun setWeatherCoords(coords: String) = prefs.edit().putString("weather_city", coords).apply()
+    fun getCachedWeatherSummary(): String = prefs.getString("weather_cached", "") ?: ""
+    fun setCachedWeatherSummary(summary: String) = prefs.edit().putString("weather_cached", summary).apply()
+
+    // App collections
+    fun getPinnedPackages(): Set<String> = prefs.getStringSet("pinned_packages", emptySet())?.toSet() ?: emptySet()
+    fun setPinnedPackages(set: Set<String>) = prefs.edit().putStringSet("pinned_packages", set).apply()
+    fun togglePinnedPackage(pkg: String): Boolean {
+        val next = getPinnedPackages().toMutableSet()
+        val added = if (next.contains(pkg)) {
+            next.remove(pkg); false
+        } else {
+            next.add(pkg); true
+        }
+        setPinnedPackages(next)
+        return added
+    }
+
+    fun getHiddenPackages(): Set<String> = prefs.getStringSet("hidden_packages", emptySet())?.toSet() ?: emptySet()
+    fun setHiddenPackages(set: Set<String>) = prefs.edit().putStringSet("hidden_packages", set).apply()
+    fun hidePackage(pkg: String) = setHiddenPackages(getHiddenPackages() + pkg)
+    fun unhidePackage(pkg: String) = setHiddenPackages(getHiddenPackages() - pkg)
+    fun clearHiddenPackages() = prefs.edit().remove("hidden_packages").apply()
+
+    fun getLockedPackages(): Set<String> = prefs.getStringSet("locked_packages", emptySet())?.toSet() ?: emptySet()
+    fun setLockedPackages(set: Set<String>) = prefs.edit().putStringSet("locked_packages", set).apply()
+    fun toggleLockedPackage(pkg: String): Boolean {
+        val next = getLockedPackages().toMutableSet()
+        val locked = if (next.contains(pkg)) {
+            next.remove(pkg); false
+        } else {
+            next.add(pkg); true
+        }
+        setLockedPackages(next)
+        return locked
+    }
+
+    // Recent apps ordered newest-first
+    fun getRecentPackages(): List<String> {
+        val raw = prefs.getString("recent_packages_json", "[]") ?: "[]"
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { arr.getString(it) }
+        }.getOrDefault(emptyList())
+    }
+
+    fun recordAppLaunched(pkg: String) {
+        val list = getRecentPackages().filterNot { it == pkg }.toMutableList()
+        list.add(0, pkg)
+        val trimmed = list.take(12)
+        val arr = JSONArray().apply { trimmed.forEach { put(it) } }
+        prefs.edit().putString("recent_packages_json", arr.toString()).apply()
+    }
+
+    // Custom app labels & categories
+    fun getCustomLabels(): Map<String, String> = readStringMap("custom_labels_json")
+    fun setCustomLabel(pkg: String, label: String?) {
+        val map = getCustomLabels().toMutableMap()
+        if (label.isNullOrBlank()) map.remove(pkg) else map[pkg] = label.trim()
+        writeStringMap("custom_labels_json", map)
+    }
+
+    fun getCustomCategories(): Map<String, Set<String>> {
+        val raw = prefs.getString("custom_categories_json", "{}") ?: "{}"
+        return runCatching {
+            val obj = JSONObject(raw)
+            val out = LinkedHashMap<String, Set<String>>()
+            obj.keys().forEach { cat ->
+                val arr = obj.optJSONArray(cat) ?: JSONArray()
+                val pkgs = LinkedHashSet<String>()
+                for (i in 0 until arr.length()) pkgs.add(arr.getString(i))
+                out[cat] = pkgs
+            }
+            out
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveCustomCategories(cats: Map<String, Set<String>>) {
+        val obj = JSONObject()
+        cats.forEach { (k, v) ->
+            obj.put(k, JSONArray().apply { v.forEach { put(it) } })
+        }
+        prefs.edit().putString("custom_categories_json", obj.toString()).apply()
+    }
+
+    fun assignPackageToCategory(pkg: String, categoryName: String) {
+        val map = getCustomCategories().toMutableMap()
+        val set = map[categoryName]?.toMutableSet() ?: LinkedHashSet()
+        set.add(pkg)
+        map[categoryName] = set
+        saveCustomCategories(map)
+    }
+
+    // Remote / Air Mouse / CARO Bridge preferences
+    fun isAirMouseEnabled(): Boolean = prefs.getBoolean("air_mouse_enabled", true)
+    fun setAirMouseEnabled(v: Boolean) = prefs.edit().putBoolean("air_mouse_enabled", v).apply()
+    fun getPointerStyle(): String = prefs.getString("pointer_style", "PRISM") ?: "PRISM"
+    fun setPointerStyle(name: String) = prefs.edit().putString("pointer_style", name).apply()
+    fun getPointerSizeDp(): Float = prefs.getFloat("pointer_size_dp", 24f).coerceIn(14f, 44f)
+    fun setPointerSizeDp(v: Float) = prefs.edit().putFloat("pointer_size_dp", v).apply()
+    fun getPointerSpeed(): Float = prefs.getFloat("pointer_speed", 1.2f).coerceIn(0.4f, 3.0f)
+    fun setPointerSpeed(v: Float) = prefs.edit().putFloat("pointer_speed", v).apply()
+    fun getPointerAutoHideSec(): Int = prefs.getInt("pointer_autohide_sec", 5).coerceIn(0, 30)
+    fun setPointerAutoHideSec(v: Int) = prefs.edit().putInt("pointer_autohide_sec", v).apply()
+    fun isCaroBridgeEnabled(): Boolean = prefs.getBoolean("caro_bridge_enabled", false)
+    fun setCaroBridgeEnabled(v: Boolean) = prefs.edit().putBoolean("caro_bridge_enabled", v).apply()
+    fun getCaroBridgePort(): Int = prefs.getInt("caro_bridge_port", 5566).coerceIn(1024, 65535)
+    fun setCaroBridgePort(port: Int) = prefs.edit().putInt("caro_bridge_port", port).apply()
+
+    // Screensaver & ambient delay
+    fun getScreensaverDelayMinutes(): Int = prefs.getInt("screensaver_delay_min", 0)
+    fun setScreensaverDelayMinutes(mins: Int) = prefs.edit().putInt("screensaver_delay_min", mins.coerceAtLeast(0)).apply()
+
+    // Store trusted repository URL
+    fun getStoreRepoUrls(): Set<String> = prefs.getStringSet("store_repo_urls", emptySet())?.toSet() ?: emptySet()
+    fun addStoreRepoUrl(url: String) = prefs.edit().putStringSet("store_repo_urls", getStoreRepoUrls() + url.trim()).apply()
+    fun removeStoreRepoUrl(url: String) = prefs.edit().putStringSet("store_repo_urls", getStoreRepoUrls() - url).apply()
+    fun getStoreFavoriteIds(): Set<String> = prefs.getStringSet("store_favs", emptySet())?.toSet() ?: emptySet()
+    fun toggleStoreFavorite(id: String) {
+        val next = getStoreFavoriteIds().toMutableSet()
+        if (!next.add(id)) next.remove(id)
+        prefs.edit().putStringSet("store_favs", next).apply()
+    }
+
+    // Security PIN lock (SHA-256)
+    fun hasPinLock(): Boolean = !prefs.getString("pin_hash", null).isNullOrBlank()
+    fun setPin(pin: String?) {
+        if (pin.isNullOrBlank()) {
+            prefs.edit().remove("pin_hash").apply()
+        } else {
+            prefs.edit().putString("pin_hash", sha256(pin)).apply()
+        }
+    }
+    fun verifyPin(pin: String): Boolean {
+        val expected = prefs.getString("pin_hash", null) ?: return true
+        return expected == sha256(pin)
+    }
+
+    fun resetAll() {
+        prefs.edit().clear().apply()
+    }
+
+    private fun readStringMap(key: String): Map<String, String> {
+        val raw = prefs.getString(key, "{}") ?: "{}"
+        return runCatching {
+            val obj = JSONObject(raw)
+            val map = LinkedHashMap<String, String>()
+            obj.keys().forEach { k -> map[k] = obj.getString(k) }
+            map
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun writeStringMap(key: String, map: Map<String, String>) {
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        prefs.edit().putString(key, obj.toString()).apply()
+    }
+
+    private fun sha256(text: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private inline fun <reified E : Enum<E>> enumOrDefault(raw: String?, fallback: E): E {
+        if (raw.isNullOrBlank()) return fallback
+        return runCatching { enumValueOf<E>(raw) }.getOrDefault(fallback)
+    }
+}

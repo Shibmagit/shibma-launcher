@@ -1,8 +1,21 @@
 package com.shibma.launcher.core.design
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import androidx.annotation.ColorInt
+import androidx.core.graphics.ColorUtils
+import org.json.JSONObject
+
+enum class GlassProfileMode(val displayName: String) {
+    AUTO("Auto (Best for Device)"),
+    LEGACY_CANVAS("Legacy Glass (7.1.2 Safe)"),
+    ADVANCED_GPU("Advanced Glass (Android 12+)")
+}
 
 enum class GlassProfile {
     LEGACY_CANVAS,
@@ -18,42 +31,151 @@ enum class ThemePreset(val displayName: String, val subtitle: String) {
     AMOLED_DARK("AMOLED Dark", "Pure black OLED contrast & minimal GPU draw")
 }
 
+enum class IconShapePreset(val displayName: String, val cornerDp: Float) {
+    SHARP("Sharp", 8f),
+    ROUNDED("Rounded", 18f),
+    SQUIRCLE("Squircle", 24f),
+    CIRCLE("Pill / Circle", 40f)
+}
+
+enum class FontChoice(val displayName: String) {
+    DEFAULT_SANS("System Sans"),
+    CLEAN_LIGHT("Sans Light"),
+    MONOSPACE("Monospace"),
+    SERIF("Editorial Serif"),
+    CONDENSED("TV Condensed");
+
+    fun toTypeface(): Typeface = when (this) {
+        DEFAULT_SANS -> Typeface.SANS_SERIF
+        CLEAN_LIGHT -> Typeface.create("sans-serif-light", Typeface.NORMAL)
+        MONOSPACE -> Typeface.MONOSPACE
+        SERIF -> Typeface.SERIF
+        CONDENSED -> Typeface.create("sans-serif-condensed", Typeface.NORMAL)
+    }
+}
+
+enum class WallpaperStyle(val displayName: String) {
+    AMBIENT_ORBS("Luminous Orbs"),
+    AURORA_WAVE("Aurora Horizon"),
+    CYBER_GRID("Prismatic Grid"),
+    DEEP_OBSIDIAN("Pure Dark Canvas"),
+    CUSTOM_IMAGE("Custom Image")
+}
+
 data class GlassConfig(
+    val profileMode: GlassProfileMode = GlassProfileMode.AUTO,
     val profile: GlassProfile = GlassProfile.LEGACY_CANVAS,
-    val transparency: Float = 0.28f,
+    val transparency: Float = 0.30f,
     val blurRadiusDp: Float = 10f,
     val refractionIntensity: Float = 1.0f,
     val chromaticDispersion: Float = 1.0f,
-    val edgeBrightness: Float = 0.85f,
-    val reflectionIntensity: Float = 0.70f,
-    val fresnelIntensity: Float = 0.90f,
-    val glassThickness: Float = 1.0f,
-    val ambientGlow: Float = 0.55f,
+    val edgeBrightness: Float = 0.90f,
+    val reflectionIntensity: Float = 0.78f,
+    val fresnelIntensity: Float = 0.95f,
+    val glassThickness: Float = 1.05f,
+    val ambientGlow: Float = 0.65f,
     val highlightSpeed: Float = 1.0f,
-    val cornerIllumination: Float = 0.85f,
-    @ColorInt val glassTintColor: Int = Color.argb(64, 20, 26, 40)
+    val cornerIllumination: Float = 0.90f,
+    @ColorInt val glassTintColor: Int = Color.argb(68, 16, 22, 36),
+    val adaptiveWallpaperTint: Boolean = true
+)
+
+data class ThemeConfig(
+    val preset: ThemePreset = ThemePreset.SHIBMA_LIQUID_GLASS,
+    val isDark: Boolean = true,
+    @ColorInt val customAccentColor: Int? = null,
+    val iconShape: IconShapePreset = IconShapePreset.ROUNDED,
+    val fontChoice: FontChoice = FontChoice.DEFAULT_SANS,
+    val wallpaperStyle: WallpaperStyle = WallpaperStyle.AMBIENT_ORBS,
+    val customWallpaperUri: String? = null,
+    val backgroundDimAlpha: Float = 0.35f,
+    val animationSpeed: Float = 1.0f,
+    val focusBorderWidthDp: Float = 2.4f,
+    val glass: GlassConfig = GlassConfig()
 ) {
+    fun toJson(): String {
+        val root = JSONObject()
+        root.put("preset", preset.name)
+        root.put("isDark", isDark)
+        if (customAccentColor != null) root.put("customAccentColor", customAccentColor)
+        root.put("iconShape", iconShape.name)
+        root.put("fontChoice", fontChoice.name)
+        root.put("wallpaperStyle", wallpaperStyle.name)
+        if (customWallpaperUri != null) root.put("customWallpaperUri", customWallpaperUri)
+        root.put("backgroundDimAlpha", backgroundDimAlpha.toDouble())
+        root.put("animationSpeed", animationSpeed.toDouble())
+        root.put("focusBorderWidthDp", focusBorderWidthDp.toDouble())
+
+        val g = JSONObject()
+        g.put("profileMode", glass.profileMode.name)
+        g.put("transparency", glass.transparency.toDouble())
+        g.put("blurRadiusDp", glass.blurRadiusDp.toDouble())
+        g.put("refractionIntensity", glass.refractionIntensity.toDouble())
+        g.put("chromaticDispersion", glass.chromaticDispersion.toDouble())
+        g.put("edgeBrightness", glass.edgeBrightness.toDouble())
+        g.put("reflectionIntensity", glass.reflectionIntensity.toDouble())
+        g.put("fresnelIntensity", glass.fresnelIntensity.toDouble())
+        g.put("glassThickness", glass.glassThickness.toDouble())
+        g.put("ambientGlow", glass.ambientGlow.toDouble())
+        g.put("highlightSpeed", glass.highlightSpeed.toDouble())
+        g.put("cornerIllumination", glass.cornerIllumination.toDouble())
+        g.put("glassTintColor", glass.glassTintColor)
+        g.put("adaptiveWallpaperTint", glass.adaptiveWallpaperTint)
+        root.put("glass", g)
+        return root.toString(2)
+    }
+
     companion object {
-        fun forHardware(apiLevel: Int, lowRamMode: Boolean): GlassConfig {
-            val useAdvanced = !lowRamMode && apiLevel >= Build.VERSION_CODES.S
-            return if (lowRamMode) {
+        fun fromJson(raw: String): ThemeConfig {
+            val root = JSONObject(raw)
+            val g = root.optJSONObject("glass")
+            val preset = enumOrDefault(root.optString("preset"), ThemePreset.SHIBMA_LIQUID_GLASS)
+            val shape = enumOrDefault(root.optString("iconShape"), IconShapePreset.ROUNDED)
+            val font = enumOrDefault(root.optString("fontChoice"), FontChoice.DEFAULT_SANS)
+            val wp = enumOrDefault(root.optString("wallpaperStyle"), WallpaperStyle.AMBIENT_ORBS)
+            val accent = if (root.has("customAccentColor") && !root.isNull("customAccentColor")) {
+                root.getInt("customAccentColor")
+            } else {
+                null
+            }
+            val parsedGlass = if (g != null) {
                 GlassConfig(
-                    profile = GlassProfile.LEGACY_CANVAS,
-                    transparency = 0.34f,
-                    blurRadiusDp = 0f,
-                    refractionIntensity = 0.45f,
-                    chromaticDispersion = 0.65f,
-                    edgeBrightness = 0.72f,
-                    reflectionIntensity = 0.35f,
-                    fresnelIntensity = 0.75f,
-                    ambientGlow = 0.25f,
-                    highlightSpeed = 0f
+                    profileMode = enumOrDefault(g.optString("profileMode"), GlassProfileMode.AUTO),
+                    transparency = g.optDouble("transparency", 0.30).toFloat().coerceIn(0.08f, 0.85f),
+                    blurRadiusDp = g.optDouble("blurRadiusDp", 10.0).toFloat().coerceIn(0f, 24f),
+                    refractionIntensity = g.optDouble("refractionIntensity", 1.0).toFloat().coerceIn(0f, 2f),
+                    chromaticDispersion = g.optDouble("chromaticDispersion", 1.0).toFloat().coerceIn(0f, 2f),
+                    edgeBrightness = g.optDouble("edgeBrightness", 0.90).toFloat().coerceIn(0f, 1.5f),
+                    reflectionIntensity = g.optDouble("reflectionIntensity", 0.78).toFloat().coerceIn(0f, 1.5f),
+                    fresnelIntensity = g.optDouble("fresnelIntensity", 0.95).toFloat().coerceIn(0f, 1.5f),
+                    glassThickness = g.optDouble("glassThickness", 1.05).toFloat().coerceIn(0.6f, 2f),
+                    ambientGlow = g.optDouble("ambientGlow", 0.65).toFloat().coerceIn(0f, 1.5f),
+                    highlightSpeed = g.optDouble("highlightSpeed", 1.0).toFloat().coerceIn(0f, 2f),
+                    cornerIllumination = g.optDouble("cornerIllumination", 0.90).toFloat().coerceIn(0f, 1.5f),
+                    glassTintColor = g.optInt("glassTintColor", Color.argb(68, 16, 22, 36)),
+                    adaptiveWallpaperTint = g.optBoolean("adaptiveWallpaperTint", true)
                 )
             } else {
-                GlassConfig(
-                    profile = if (useAdvanced) GlassProfile.ADVANCED_GPU else GlassProfile.LEGACY_CANVAS
-                )
+                GlassConfig()
             }
+            return ThemeConfig(
+                preset = preset,
+                isDark = root.optBoolean("isDark", true),
+                customAccentColor = accent,
+                iconShape = shape,
+                fontChoice = font,
+                wallpaperStyle = wp,
+                customWallpaperUri = root.optString("customWallpaperUri", "").ifBlank { null },
+                backgroundDimAlpha = root.optDouble("backgroundDimAlpha", 0.35).toFloat().coerceIn(0f, 0.85f),
+                animationSpeed = root.optDouble("animationSpeed", 1.0).toFloat().coerceIn(0f, 2f),
+                focusBorderWidthDp = root.optDouble("focusBorderWidthDp", 2.4).toFloat().coerceIn(1f, 4.5f),
+                glass = parsedGlass
+            )
+        }
+
+        private inline fun <reified E : Enum<E>> enumOrDefault(name: String?, fallback: E): E {
+            if (name.isNullOrBlank()) return fallback
+            return runCatching { enumValueOf<E>(name) }.getOrDefault(fallback)
         }
     }
 }
@@ -68,104 +190,303 @@ data class ThemeTokens(
     @ColorInt val secondaryAccentColor: Int,
     @ColorInt val primaryTextColor: Int,
     @ColorInt val secondaryTextColor: Int,
+    val cornerRadiusDp: Float,
+    val focusBorderWidthDp: Float,
+    val fontTypeface: Typeface,
+    val wallpaperStyle: WallpaperStyle,
+    val customWallpaperUri: String?,
+    val backgroundDimAlpha: Float,
+    val animationSpeed: Float,
     val glass: GlassConfig
 )
 
+object AccentSwatches {
+    val ALL = listOf(
+        "Shibma Sky" to 0xFF38BDF8.toInt(),
+        "Prism Violet" to 0xFFA855F7.toInt(),
+        "Apple Blue" to 0xFF0A84FF.toInt(),
+        "Emerald" to 0xFF10B981.toInt(),
+        "Cyber Neon" to 0xFF00F5D4.toInt(),
+        "Crimson" to 0xFFF43F5E.toInt(),
+        "Amber Gold" to 0xFFF59E0B.toInt(),
+        "Pure Ice" to 0xFFE2E8F0.toInt()
+    )
+}
+
 object ThemeEngine {
+
     fun resolve(
         preset: ThemePreset = ThemePreset.SHIBMA_LIQUID_GLASS,
         isDark: Boolean = true,
         @ColorInt customAccent: Int? = null,
         apiLevel: Int = Build.VERSION.SDK_INT,
         lowRamMode: Boolean = false
+    ): ThemeTokens = resolve(
+        config = ThemeConfig(preset = preset, isDark = isDark, customAccentColor = customAccent),
+        wallpaperDominantColor = null,
+        apiLevel = apiLevel,
+        lowRamMode = lowRamMode
+    )
+
+    fun resolve(
+        config: ThemeConfig,
+        @ColorInt wallpaperDominantColor: Int? = null,
+        apiLevel: Int = Build.VERSION.SDK_INT,
+        lowRamMode: Boolean = false
     ): ThemeTokens {
-        val baseGlass = GlassConfig.forHardware(apiLevel, lowRamMode)
-        return when (preset) {
+        val requestedProfile = when (config.glass.profileMode) {
+            GlassProfileMode.AUTO ->
+                if (!lowRamMode && apiLevel >= Build.VERSION_CODES.S) GlassProfile.ADVANCED_GPU
+                else GlassProfile.LEGACY_CANVAS
+            GlassProfileMode.LEGACY_CANVAS -> GlassProfile.LEGACY_CANVAS
+            GlassProfileMode.ADVANCED_GPU ->
+                if (apiLevel >= Build.VERSION_CODES.S) GlassProfile.ADVANCED_GPU
+                else GlassProfile.LEGACY_CANVAS
+        }
+
+        val effectiveGlass = if (lowRamMode) {
+            config.glass.copy(
+                profile = GlassProfile.LEGACY_CANVAS,
+                blurRadiusDp = 0f,
+                highlightSpeed = 0f,
+                ambientGlow = (config.glass.ambientGlow * 0.4f).coerceAtMost(0.35f)
+            )
+        } else {
+            config.glass.copy(profile = requestedProfile)
+        }
+
+        val adaptiveAccent = if (effectiveGlass.adaptiveWallpaperTint && wallpaperDominantColor != null) {
+            ColorUtils.blendARGB(
+                config.customAccentColor ?: defaultAccentFor(config.preset),
+                wallpaperDominantColor,
+                0.35f
+            )
+        } else {
+            config.customAccentColor ?: defaultAccentFor(config.preset)
+        }
+
+        val surfaceAlpha = ((1f - effectiveGlass.transparency).coerceIn(0.15f, 0.92f) * 200f).toInt()
+        val focusedAlpha = (surfaceAlpha + 48).coerceAtMost(242)
+
+        val baseGlassTint = if (effectiveGlass.adaptiveWallpaperTint && wallpaperDominantColor != null) {
+            ColorUtils.blendARGB(effectiveGlass.glassTintColor, wallpaperDominantColor, 0.28f)
+        } else {
+            effectiveGlass.glassTintColor
+        }
+
+        val baseSurfaceDark = ColorUtils.blendARGB(0xFF0E1422.toInt(), baseGlassTint, 0.45f)
+        val glassSurfaceDark = Color.argb(
+            surfaceAlpha,
+            Color.red(baseSurfaceDark),
+            Color.green(baseSurfaceDark),
+            Color.blue(baseSurfaceDark)
+        )
+        val glassFocusedDark = Color.argb(
+            focusedAlpha,
+            (Color.red(baseSurfaceDark) + 18).coerceAtMost(255),
+            (Color.green(baseSurfaceDark) + 22).coerceAtMost(255),
+            (Color.blue(baseSurfaceDark) + 32).coerceAtMost(255)
+        )
+
+        return when (config.preset) {
             ThemePreset.SHIBMA_LIQUID_GLASS -> ThemeTokens(
-                preset = preset,
-                isDark = isDark,
-                backgroundColor = if (isDark) 0xFF060912.toInt() else 0xFFEAF0FA.toInt(),
-                surfaceColor = if (isDark) 0x4D121826 else 0xB8FFFFFF.toInt(),
-                focusedSurfaceColor = if (isDark) 0x7A1C253B else 0xEAFFFFFF.toInt(),
-                accentColor = customAccent ?: 0xFF38BDF8.toInt(),
+                preset = config.preset,
+                isDark = config.isDark,
+                backgroundColor = if (config.isDark) 0xFF050811.toInt() else 0xFFEAF0FA.toInt(),
+                surfaceColor = if (config.isDark) glassSurfaceDark else 0xB8FFFFFF.toInt(),
+                focusedSurfaceColor = if (config.isDark) glassFocusedDark else 0xECFFFFFF.toInt(),
+                accentColor = adaptiveAccent,
                 secondaryAccentColor = 0xFFA855F7.toInt(),
-                primaryTextColor = if (isDark) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt(),
-                secondaryTextColor = if (isDark) 0xFFCBD5E1.toInt() else 0xFF475569.toInt(),
-                glass = baseGlass
+                primaryTextColor = if (config.isDark) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt(),
+                secondaryTextColor = if (config.isDark) 0xFFCBD5E1.toInt() else 0xFF475569.toInt(),
+                cornerRadiusDp = config.iconShape.cornerDp,
+                focusBorderWidthDp = config.focusBorderWidthDp,
+                fontTypeface = config.fontChoice.toTypeface(),
+                wallpaperStyle = config.wallpaperStyle,
+                customWallpaperUri = config.customWallpaperUri,
+                backgroundDimAlpha = config.backgroundDimAlpha,
+                animationSpeed = if (lowRamMode) 0f else config.animationSpeed,
+                glass = effectiveGlass
             )
 
             ThemePreset.SHIBMA_MINIMAL -> ThemeTokens(
-                preset = preset,
-                isDark = isDark,
-                backgroundColor = if (isDark) 0xFF0D1017.toInt() else 0xFFF5F7FB.toInt(),
-                surfaceColor = if (isDark) 0xFF171C26.toInt() else 0xFFFFFFFF.toInt(),
-                focusedSurfaceColor = if (isDark) 0xFF232B3A.toInt() else 0xFFE8EEF8.toInt(),
-                accentColor = customAccent ?: 0xFF60A5FA.toInt(),
+                preset = config.preset,
+                isDark = config.isDark,
+                backgroundColor = if (config.isDark) 0xFF0D1017.toInt() else 0xFFF5F7FB.toInt(),
+                surfaceColor = if (config.isDark) 0xFF171C26.toInt() else 0xFFFFFFFF.toInt(),
+                focusedSurfaceColor = if (config.isDark) 0xFF242C3D.toInt() else 0xFFE4ECF8.toInt(),
+                accentColor = adaptiveAccent,
                 secondaryAccentColor = 0xFF34D399.toInt(),
-                primaryTextColor = if (isDark) 0xFFF1F5F9.toInt() else 0xFF0F172A.toInt(),
-                secondaryTextColor = if (isDark) 0xFF94A3B8.toInt() else 0xFF475569.toInt(),
-                glass = baseGlass.copy(
+                primaryTextColor = if (config.isDark) 0xFFF1F5F9.toInt() else 0xFF0F172A.toInt(),
+                secondaryTextColor = if (config.isDark) 0xFF94A3B8.toInt() else 0xFF475569.toInt(),
+                cornerRadiusDp = config.iconShape.cornerDp,
+                focusBorderWidthDp = config.focusBorderWidthDp,
+                fontTypeface = config.fontChoice.toTypeface(),
+                wallpaperStyle = config.wallpaperStyle,
+                customWallpaperUri = config.customWallpaperUri,
+                backgroundDimAlpha = config.backgroundDimAlpha,
+                animationSpeed = if (lowRamMode) 0f else config.animationSpeed,
+                glass = effectiveGlass.copy(
                     profile = GlassProfile.LEGACY_CANVAS,
-                    chromaticDispersion = 0.25f,
-                    reflectionIntensity = 0.2f
+                    chromaticDispersion = (effectiveGlass.chromaticDispersion * 0.25f),
+                    reflectionIntensity = (effectiveGlass.reflectionIntensity * 0.25f)
                 )
             )
 
             ThemePreset.GOOGLE_TV -> ThemeTokens(
-                preset = preset,
+                preset = config.preset,
                 isDark = true,
                 backgroundColor = 0xFF0E131F.toInt(),
-                surfaceColor = 0xFF1B2335.toInt(),
+                surfaceColor = 0xD91B2335.toInt(),
                 focusedSurfaceColor = 0xFF283550.toInt(),
-                accentColor = customAccent ?: 0xFF8AB4F8.toInt(),
+                accentColor = config.customAccentColor ?: 0xFF8AB4F8.toInt(),
                 secondaryAccentColor = 0xFFC58AF9.toInt(),
                 primaryTextColor = 0xFFF1F3F4.toInt(),
                 secondaryTextColor = 0xFFBDC1C6.toInt(),
-                glass = baseGlass.copy(chromaticDispersion = 0.4f)
+                cornerRadiusDp = config.iconShape.cornerDp,
+                focusBorderWidthDp = config.focusBorderWidthDp,
+                fontTypeface = config.fontChoice.toTypeface(),
+                wallpaperStyle = config.wallpaperStyle,
+                customWallpaperUri = config.customWallpaperUri,
+                backgroundDimAlpha = config.backgroundDimAlpha,
+                animationSpeed = if (lowRamMode) 0f else config.animationSpeed,
+                glass = effectiveGlass.copy(chromaticDispersion = effectiveGlass.chromaticDispersion * 0.4f)
             )
 
             ThemePreset.APPLE_TV -> ThemeTokens(
-                preset = preset,
-                isDark = isDark,
-                backgroundColor = if (isDark) 0xFF09090C.toInt() else 0xFFF2F2F7.toInt(),
-                surfaceColor = if (isDark) 0x551E1E24 else 0xCCF2F2F7.toInt(),
-                focusedSurfaceColor = if (isDark) 0x802C2C36 else 0xFFFFFFFF.toInt(),
-                accentColor = customAccent ?: 0xFF0A84FF.toInt(),
+                preset = config.preset,
+                isDark = config.isDark,
+                backgroundColor = if (config.isDark) 0xFF09090C.toInt() else 0xFFF2F2F7.toInt(),
+                surfaceColor = if (config.isDark) glassSurfaceDark else 0xCCF2F2F7.toInt(),
+                focusedSurfaceColor = if (config.isDark) glassFocusedDark else 0xFFFFFFFF.toInt(),
+                accentColor = config.customAccentColor ?: 0xFF0A84FF.toInt(),
                 secondaryAccentColor = 0xFF5E5CE6.toInt(),
-                primaryTextColor = if (isDark) 0xFFFFFFFF.toInt() else 0xFF1C1C1E.toInt(),
-                secondaryTextColor = if (isDark) 0xFFAEAEB2.toInt() else 0xFF636366.toInt(),
-                glass = baseGlass
+                primaryTextColor = if (config.isDark) 0xFFFFFFFF.toInt() else 0xFF1C1C1E.toInt(),
+                secondaryTextColor = if (config.isDark) 0xFFAEAEB2.toInt() else 0xFF636366.toInt(),
+                cornerRadiusDp = config.iconShape.cornerDp.coerceAtLeast(18f),
+                focusBorderWidthDp = config.focusBorderWidthDp,
+                fontTypeface = config.fontChoice.toTypeface(),
+                wallpaperStyle = config.wallpaperStyle,
+                customWallpaperUri = config.customWallpaperUri,
+                backgroundDimAlpha = config.backgroundDimAlpha,
+                animationSpeed = if (lowRamMode) 0f else config.animationSpeed,
+                glass = effectiveGlass
             )
 
             ThemePreset.CYBERPUNK -> ThemeTokens(
-                preset = preset,
+                preset = config.preset,
                 isDark = true,
                 backgroundColor = 0xFF080514.toInt(),
                 surfaceColor = 0x66170E2E,
-                focusedSurfaceColor = 0x99281754.toInt(),
-                accentColor = customAccent ?: 0xFF00F5D4.toInt(),
+                focusedSurfaceColor = 0xB3281754.toInt(),
+                accentColor = config.customAccentColor ?: 0xFF00F5D4.toInt(),
                 secondaryAccentColor = 0xFFFF2A85.toInt(),
                 primaryTextColor = 0xFFFDF4FF.toInt(),
                 secondaryTextColor = 0xFFD8B4FE.toInt(),
-                glass = baseGlass.copy(chromaticDispersion = 1.45f, edgeBrightness = 1.0f)
+                cornerRadiusDp = config.iconShape.cornerDp,
+                focusBorderWidthDp = config.focusBorderWidthDp,
+                fontTypeface = config.fontChoice.toTypeface(),
+                wallpaperStyle = config.wallpaperStyle,
+                customWallpaperUri = config.customWallpaperUri,
+                backgroundDimAlpha = config.backgroundDimAlpha,
+                animationSpeed = if (lowRamMode) 0f else config.animationSpeed,
+                glass = effectiveGlass.copy(
+                    chromaticDispersion = (effectiveGlass.chromaticDispersion * 1.4f).coerceAtMost(2f),
+                    edgeBrightness = 1.15f
+                )
             )
 
             ThemePreset.AMOLED_DARK -> ThemeTokens(
-                preset = preset,
+                preset = config.preset,
                 isDark = true,
                 backgroundColor = 0xFF000000.toInt(),
-                surfaceColor = 0xFF0B0B0D.toInt(),
-                focusedSurfaceColor = 0xFF17171C.toInt(),
-                accentColor = customAccent ?: 0xFF38BDF8.toInt(),
+                surfaceColor = 0xCC0B0B0E.toInt(),
+                focusedSurfaceColor = 0xFF17171E.toInt(),
+                accentColor = adaptiveAccent,
                 secondaryAccentColor = 0xFF818CF8.toInt(),
                 primaryTextColor = 0xFFFFFFFF.toInt(),
                 secondaryTextColor = 0xFFA1A1AA.toInt(),
-                glass = baseGlass.copy(
+                cornerRadiusDp = config.iconShape.cornerDp,
+                focusBorderWidthDp = config.focusBorderWidthDp,
+                fontTypeface = config.fontChoice.toTypeface(),
+                wallpaperStyle = config.wallpaperStyle,
+                customWallpaperUri = config.customWallpaperUri,
+                backgroundDimAlpha = config.backgroundDimAlpha,
+                animationSpeed = if (lowRamMode) 0f else config.animationSpeed,
+                glass = effectiveGlass.copy(
                     profile = GlassProfile.LEGACY_CANVAS,
-                    chromaticDispersion = 0.5f,
-                    ambientGlow = 0.2f
+                    ambientGlow = 0.25f
                 )
             )
         }
+    }
+
+    private fun defaultAccentFor(preset: ThemePreset): Int = when (preset) {
+        ThemePreset.SHIBMA_LIQUID_GLASS -> 0xFF38BDF8.toInt()
+        ThemePreset.SHIBMA_MINIMAL -> 0xFF60A5FA.toInt()
+        ThemePreset.GOOGLE_TV -> 0xFF8AB4F8.toInt()
+        ThemePreset.APPLE_TV -> 0xFF0A84FF.toInt()
+        ThemePreset.CYBERPUNK -> 0xFF00F5D4.toInt()
+        ThemePreset.AMOLED_DARK -> 0xFF38BDF8.toInt()
+    }
+}
+
+object WallpaperDecoder {
+    fun decodeSampled(context: Context, uriString: String, reqWidth: Int = 1280, reqHeight: Int = 720): Bitmap? {
+        val uri = Uri.parse(uriString)
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            openStream(context, uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, reqWidth, reqHeight)
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            openStream(context, uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        }.getOrNull()
+    }
+
+    fun extractDominantColor(bitmap: Bitmap): Int {
+        val stepX = (bitmap.width / 12).coerceAtLeast(1)
+        val stepY = (bitmap.height / 8).coerceAtLeast(1)
+        var rSum = 0L
+        var gSum = 0L
+        var bSum = 0L
+        var count = 0L
+        var x = 0
+        while (x < bitmap.width) {
+            var y = 0
+            while (y < bitmap.height) {
+                val p = bitmap.getPixel(x, y)
+                rSum += Color.red(p)
+                gSum += Color.green(p)
+                bSum += Color.blue(p)
+                count++
+                y += stepY
+            }
+            x += stepX
+        }
+        if (count == 0L) return 0xFF38BDF8.toInt()
+        return Color.rgb((rSum / count).toInt(), (gSum / count).toInt(), (bSum / count).toInt())
+    }
+
+    private fun openStream(context: Context, uri: Uri) =
+        if (uri.scheme == "file" && uri.path != null) {
+            java.io.File(uri.path!!).takeIf { it.exists() }?.inputStream()
+        } else {
+            context.contentResolver.openInputStream(uri)
+        }
+
+    private fun computeInSampleSize(width: Int, height: Int, reqW: Int, reqH: Int): Int {
+        var inSampleSize = 1
+        if (height > reqH || width > reqW) {
+            val halfH = height / 2
+            val halfW = width / 2
+            while ((halfH / inSampleSize) >= reqH && (halfW / inSampleSize) >= reqW) {
+                inSampleSize *= 2
+            }
+        }
+        return inSampleSize
     }
 }

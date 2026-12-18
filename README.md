@@ -14,12 +14,12 @@
 
 | Component | Module / Project | Purpose |
 |---|---|---|
-| **Shibma Launcher** | `:app`, `:feature:home` | Native D-pad-first Home screen, dock, dashboard & Live TV launcher |
-| **Liquid Glass & Theme Engine** | `:core:design` | 6 built-in themes + Legacy Glass (API 24+) & Advanced Glass (API 31/33+) |
-| **Shibma Store** | `:feature:store` | Modular TV-compatible open-source & local/QR APK marketplace (Phase 4) |
-| **Shibma Device Centre** | `:feature:devicentre` | Hardware telemetry, storage/RAM stats & stock launcher recovery utilities |
-| **Remote & Air Mouse Bridge** | `:feature:remote` | Standard/HID mouse, Prism/Dot/Classic pointer & CARO TV Remote readiness |
-| **System & Low RAM Engine** | `:core:system` | 1 GB RAM detection, bounded caches, safe app discovery & Live TV detection |
+| **Shibma Launcher** | `:app`, `:feature:home` | Native D-pad Home screen (5 layouts), Dock, App Manager & Screensaver |
+| **Shibma Theme Studio & Liquid Glass** | `:core:design`, `:feature:studio` | 6 themes, 12 Liquid Glass optics sliders, Legacy (7.1.2) + Advanced GPU |
+| **Shibma Store** | `:feature:store` | TV-compatible open-source repo catalogue, SHA-256 verify & USB/APK installer |
+| **Shibma Device Centre & Tools** | `:feature:devicentre` | Hardware/USB/net diagnostics, File Manager, QR Phone Companion & OEM recovery |
+| **Remote & Air Mouse Bridge** | `:feature:remote` | Prism/Dot/Classic pointer, optional Accessibility clicks & CARO UDP bridge |
+| **System & Low RAM Engine** | `:core:system` | 1 GB RAM detection, JSON backup/restore, PIN lock, weather & Live TV guard |
 | **CARO TV Remote** | [Shibmagit/caro-tv-remote](https://github.com/Shibmagit/caro-tv-remote) | Companion mobile remote app (Wi-Fi ADB, Bluetooth HID, IR, 2D Touchpad, Voice) |
 
 ---
@@ -44,13 +44,14 @@ shibma-launcher/
 ├── android-app/
 │   ├── app/                      # Launcher entry point & Android TV manifest
 │   ├── core/
-│   │   ├── design/               # ThemeEngine & Legacy/Advanced LiquidGlassCardView
-│   │   └── system/               # LowRamMonitor, AppDiscovery, DeviceInfo, StockGuard
+│   │   ├── design/               # ThemeEngine, WallpaperDecoder, LiquidGlassCardView & Backdrop
+│   │   └── system/               # LowRamMonitor, ShibmaPrefs, BackupRestore, DeviceInfo, StockGuard
 │   └── feature/
-│       ├── home/                 # Native 720p TV Home screen, dock, grid & preferences
-│       ├── store/                # Shibma Store modular catalog & compatibility contracts
-│       ├── devicentre/           # Live RAM/storage telemetry & stock recovery screen
-│       └── remote/               # Air mouse pointer canvas & CARO TV Remote input hooks
+│       ├── home/                 # 5-layout Home screen, App Manager & Ambient Screensaver
+│       ├── studio/               # Shibma Theme Studio (12 Liquid Glass sliders, themes, PIN & JSON)
+│       ├── store/                # Shibma Store (Repo JSON, SHA-256 verification & USB/APK installer)
+│       ├── devicentre/           # Hardware diagnostics, File Manager & QR Phone Companion server
+│       └── remote/               # Air Mouse canvas, Input Settings, Accessibility & CARO UDP bridge
 ├── .github/workflows/build-apk.yml
 └── README.md
 ```

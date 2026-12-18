@@ -26,6 +26,7 @@ include(
     ":core:design",
     ":core:system",
     ":feature:home",
+    ":feature:studio",
     ":feature:store",
     ":feature:devicentre",
     ":feature:remote"
