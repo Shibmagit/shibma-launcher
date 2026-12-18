@@ -268,6 +268,25 @@
       "downloadUrl": "https://github.com/Swordfish90/Lemuroid/releases/latest"
     },
     {
+      "id": "orion-store",
+      "name": "Orion Store",
+      "packageName": "com.orion.store",
+      "versionName": "Latest",
+      "versionCode": 1,
+      "sizeMb": 12.6,
+      "minSdk": 24,
+      "abis": ["universal"],
+      "category": "UTILITIES",
+      "tvCompatible": false,
+      "remoteFriendly": true,
+      "lightweight": true,
+      "openSource": true,
+      "summary": "Open-source app marketplace fetching verified APK releases directly from GitHub, GitLab & Codeberg (best with Air Mouse).",
+      "sourceLabel": "GitHub (RookieEnough/Orion-Store)",
+      "githubRepo": "RookieEnough/Orion-Store",
+      "downloadUrl": "https://github.com/RookieEnough/Orion-Store/releases/latest"
+    },
+    {
       "id": "aurora-store",
       "name": "Aurora Store",
       "packageName": "com.aurora.store",
