@@ -619,11 +619,12 @@ class HomeActivity : AppCompatActivity() {
 
     private fun handleLaunchApp(entry: AppEntry) {
         val isLocked = entry.packageName in prefs.getLockedPackages()
-        val action = {
+        val action: () -> Unit = {
             prefs.recordAppLaunched(entry.packageName)
             runCatching { startActivity(entry.buildLaunchIntent()) }.onFailure {
                 Toast.makeText(this, "Cannot launch ${entry.label}", Toast.LENGTH_SHORT).show()
             }
+            Unit
         }
         if (isLocked && prefs.hasPinLock()) {
             promptPinAndRun(action)
