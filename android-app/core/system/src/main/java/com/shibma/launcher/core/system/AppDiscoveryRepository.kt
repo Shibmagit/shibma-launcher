@@ -82,14 +82,23 @@ class AppDiscoveryRepository(private val context: Context) {
         maxIconPx: Int
     ): TileVisual {
         val pm = context.packageManager
-        val bannerMaxW = if (lowRamMode) 224 else 320
-        val bannerMaxH = if (lowRamMode) 126 else 180
+        val bannerMaxW = if (lowRamMode) 440 else 560
+        val bannerMaxH = if (lowRamMode) 248 else 315
 
         val bannerDrawable = runCatching {
             pm.getActivityBanner(ComponentName(entry.packageName, entry.activityName))
                 ?: pm.getApplicationBanner(entry.packageName)
         }.getOrNull()
-        val bannerBmp = bannerDrawable?.let { LowRamMonitor.toBoundedBannerBitmap(it, bannerMaxW, bannerMaxH) }
+        // Reject square/cramped logos misreported as banners so icons never get cropped top/bottom
+        val isTrueWidescreenBanner = bannerDrawable != null &&
+            bannerDrawable.intrinsicWidth >= 140 &&
+            bannerDrawable.intrinsicHeight > 0 &&
+            bannerDrawable.intrinsicWidth >= (bannerDrawable.intrinsicHeight * 1.25f)
+        val bannerBmp = if (isTrueWidescreenBanner && bannerDrawable != null) {
+            LowRamMonitor.toBoundedBannerBitmap(bannerDrawable, bannerMaxW, bannerMaxH)
+        } else {
+            null
+        }
 
         val iconBmp = runCatching {
             val d = pm.getApplicationIcon(entry.packageName)
@@ -99,7 +108,7 @@ class AppDiscoveryRepository(private val context: Context) {
         val cachedBrand = LowRamMonitor.getCachedBrandColor(entry.packageName)
         val brandColor = cachedBrand ?: run {
             val sample = iconBmp ?: bannerBmp
-            val extracted = if (sample != null) LowRamMonitor.extractVibrantBrandColor(sample) else 0xFF38BDF8.toInt()
+            val extracted = if (sample != null) LowRamMonitor.extractVibrantBrandColor(sample) else 0xFF0A84FF.toInt()
             LowRamMonitor.cacheBrandColor(entry.packageName, extracted)
             extracted
         }

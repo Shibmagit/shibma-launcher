@@ -65,17 +65,17 @@ object LowRamMonitor {
         return if (lowRamMode) {
             LowRamPolicy(
                 enabled = true,
-                iconCacheSizeKb = 4096, // 4 MB strict icon/banner ceiling on 1 GB RAM boxes
-                maxIconPx = 96,
+                iconCacheSizeKb = 8192, // Sharp ARGB_8888 icons & banners cleanly bounded to 8 MB
+                maxIconPx = 160,
                 gridColumns = 4,
                 enableAnimations = false,
-                recyclerItemCacheSize = 2
+                recyclerItemCacheSize = 4
             )
         } else {
             LowRamPolicy(
                 enabled = false,
-                iconCacheSizeKb = 14336,
-                maxIconPx = 128,
+                iconCacheSizeKb = 16384,
+                maxIconPx = 192,
                 gridColumns = 5,
                 enableAnimations = true,
                 recyclerItemCacheSize = 6
@@ -164,9 +164,12 @@ object LowRamMonitor {
             if (bmp.width <= maxW && bmp.height <= maxH) {
                 return bmp
             }
-            return Bitmap.createScaledBitmap(bmp, maxW, maxH, true)
+            val scale = minOf(maxW.toFloat() / bmp.width, maxH.toFloat() / bmp.height)
+            val tw = (bmp.width * scale).toInt().coerceAtLeast(1)
+            val th = (bmp.height * scale).toInt().coerceAtLeast(1)
+            return Bitmap.createScaledBitmap(bmp, tw, th, true)
         }
-        val out = Bitmap.createBitmap(maxW, maxH, Bitmap.Config.RGB_565)
+        val out = Bitmap.createBitmap(maxW, maxH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         drawable.setBounds(0, 0, canvas.width, canvas.height)
         drawable.draw(canvas)

@@ -4,9 +4,11 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
@@ -17,6 +19,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.EditText
@@ -376,6 +379,9 @@ class GlassSegmentedNavBar(context: Context) : LinearLayout(context) {
     private var tabViews: List<LinearLayout> = emptyList()
     private var onSelectListener: ((Int, NavTabItem) -> Unit)? = null
 
+    private var backdropSource: View? = null
+    private var frostedBg: Bitmap? = null
+
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -392,10 +398,39 @@ class GlassSegmentedNavBar(context: Context) : LinearLayout(context) {
         gravity = Gravity.CENTER_VERTICAL
         setWillNotDraw(false)
         clipToPadding = false
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                if (view.width > 0 && view.height > 0) {
+                    outline.setRoundRect(0, 0, view.width, view.height, view.height * 0.5f)
+                }
+            }
+        }
         val d = resources.displayMetrics.density
         val padH = (6 * d).toInt()
         val padV = (5 * d).toInt()
         setPadding(padH, padV, padH, padV)
+    }
+
+    fun setBackdropSource(source: View?) {
+        backdropSource = source
+        post { refreshFrosted() }
+    }
+
+    fun refreshFrosted() {
+        val src = backdropSource ?: return
+        if (width <= 0 || height <= 0 || tokens.reduceMotion) return
+        val bmp = RealGlassBackdropEngine.captureFrostedRegion(
+            context = context,
+            source = src,
+            target = this,
+            radius = tokens.glass.blurRadiusDp.coerceIn(12f, 24f),
+            reuseBitmap = frostedBg
+        )
+        if (bmp != null) {
+            frostedBg = bmp
+            invalidate()
+        }
     }
 
     fun setTabs(
@@ -520,29 +555,45 @@ class GlassSegmentedNavBar(context: Context) : LinearLayout(context) {
 
     private fun rebuildPaints() {
         val d = resources.displayMetrics.density
-        bgPaint.color = if (tokens.isDark) Color.argb(135, 16, 22, 36) else Color.argb(200, 255, 255, 255)
-        rimPaint.strokeWidth = 1.1f * d
-        rimPaint.color = Color.argb(if (tokens.isDark) 78 else 185, 255, 255, 255)
+        bgPaint.color = if (tokens.isDark) Color.argb(122, 16, 20, 32) else Color.argb(190, 255, 255, 255)
+        rimPaint.strokeWidth = 1.0f * d
+        rimPaint.color = Color.argb(if (tokens.isDark) 62 else 185, 255, 255, 255)
 
         if (!indicatorRect.isEmpty) {
-            val cTop = if (tokens.isDark) Color.argb(95, 255, 255, 255) else Color.argb(235, 255, 255, 255)
-            val cBot = Color.argb(if (tokens.isDark) 42 else 180, Color.red(tokens.accentColor), Color.green(tokens.accentColor), Color.blue(tokens.accentColor))
-            pillPaint.shader = LinearGradient(indicatorRect.left, indicatorRect.top, indicatorRect.right, indicatorRect.bottom, cTop, cBot, Shader.TileMode.CLAMP)
-            pillRimPaint.strokeWidth = 1.2f * d
-            pillRimPaint.color = Color.argb(if (tokens.isDark) 145 else 220, 255, 255, 255)
+            val cTop = if (tokens.isDark) Color.argb(66, 255, 255, 255) else Color.argb(245, 255, 255, 255)
+            val cBot = if (tokens.isDark) Color.argb(38, 220, 230, 255) else Color.argb(225, 240, 244, 252)
+            pillPaint.shader = LinearGradient(indicatorRect.left, indicatorRect.top, indicatorRect.left, indicatorRect.bottom, cTop, cBot, Shader.TileMode.CLAMP)
+            pillRimPaint.strokeWidth = 1.0f * d
+            pillRimPaint.color = Color.argb(if (tokens.isDark) 130 else 220, 255, 255, 255)
         }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        invalidateOutline()
         rebuildPaints()
-        post { glideIndicatorToIndex(activeIndex, animate = false) }
+        post {
+            refreshFrosted()
+            glideIndicatorToIndex(activeIndex, animate = false)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        pillAnimator?.cancel()
+        pillAnimator = null
+        frostedBg?.recycle()
+        frostedBg = null
+        super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
         if (width <= 0 || height <= 0) return
+        val blurred = frostedBg
+        if (blurred != null && !blurred.isRecycled) {
+            RealGlassBackdropEngine.drawBlurredTexture(canvas, blurred, width, height, alpha = 225)
+        }
         val d = resources.displayMetrics.density
-        val pad = 1f * d
+        val pad = 0.6f * d
         outerRect.set(pad, pad, width - pad, height - pad)
         val outerR = outerRect.height() * 0.5f
         canvas.drawRoundRect(outerRect, outerR, outerR, bgPaint)
@@ -574,21 +625,25 @@ class GlassSideDrawerHost(
     private val backgroundContent: ViewGroup
 ) {
     private var currentOverlay: View? = null
+    private var currentFrostedScrimBmp: Bitmap? = null
 
     fun isOpen(): Boolean = currentOverlay != null
 
     fun dismiss() {
         val overlay = currentOverlay ?: return
         currentOverlay = null
+        val bmp = currentFrostedScrimBmp
+        currentFrostedScrimBmp = null
         backgroundContent.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
         overlay.animate().cancel()
         overlay.animate()
             .alpha(0f)
-            .setDuration(135L)
+            .setDuration(125L)
             .withEndAction {
                 if (overlay.parent == hostFrame) {
                     hostFrame.removeView(overlay)
                 }
+                bmp?.recycle()
             }
             .start()
     }
@@ -599,7 +654,47 @@ class GlassSideDrawerHost(
             if (it.parent == hostFrame) hostFrame.removeView(it)
         }
         currentOverlay = null
+        currentFrostedScrimBmp?.recycle()
+        currentFrostedScrimBmp = null
         backgroundContent.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+    }
+
+    private fun createFrostedScrim(context: Context, tokens: ThemeTokens): FrameLayout {
+        val scrim = FrameLayout(context).apply {
+            isClickable = true
+            setOnClickListener { dismiss() }
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        val blurBmp = if (!tokens.reduceMotion) {
+            RealGlassBackdropEngine.captureFullScreenFrosted(context, hostFrame, radius = 22f)
+        } else {
+            null
+        }
+        if (blurBmp != null) {
+            currentFrostedScrimBmp = blurBmp
+            scrim.addView(ImageView(context).apply {
+                scaleType = ImageView.ScaleType.FIT_XY
+                setImageBitmap(blurBmp)
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            })
+        }
+        scrim.addView(View(context).apply {
+            setBackgroundColor(
+                if (blurBmp != null) Color.argb(if (tokens.isDark) 130 else 80, 3, 5, 12)
+                else Color.argb(185, 3, 5, 12)
+            )
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        })
+        return scrim
     }
 
     fun showDrawer(
@@ -615,21 +710,11 @@ class GlassSideDrawerHost(
         fun dp(v: Int): Int = (v * d).toInt()
 
         backgroundContent.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-
-        val scrim = FrameLayout(context).apply {
-            setBackgroundColor(Color.argb(175, 2, 4, 10))
-            isClickable = true
-            setOnClickListener { dismiss() }
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
+        val scrim = createFrostedScrim(context, tokens)
 
         val drawerCard = LiquidGlassCardView(context).apply {
             setCornerRadiusDp(26f)
             applyTheme(tokens, lowRam)
-            setAlwaysHighlightGlass(true)
             setOnClickListener { }
             layoutParams = FrameLayout.LayoutParams(
                 dp(395),
@@ -641,7 +726,13 @@ class GlassSideDrawerHost(
             setPadding(dp(20), dp(20), dp(20), dp(18))
         }
 
-        val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
         col.addView(TextView(context).apply {
             text = title
             textSize = 20f
@@ -689,16 +780,10 @@ class GlassSideDrawerHost(
         drawerCard.addView(col)
         scrim.addView(drawerCard)
 
-        animateDrawerEntrance(scrim, drawerCard, dp(42).toFloat(), tokens)
-        hostFrame.addView(scrim)
-        currentOverlay = scrim
+        attachAndAnimateDrawer(scrim, drawerCard, dp(36).toFloat(), tokens)
         firstFocus?.post { firstFocus?.requestFocus() }
     }
 
-    /**
-     * Opens a custom structured glass side sheet (e.g., Apple TV Control Center with tiles,
-     * audio transport bar, and links), returning the first preferred focus view if any.
-     */
     fun showCustomSheet(
         widthDp: Int = 420,
         tokens: ThemeTokens,
@@ -711,21 +796,11 @@ class GlassSideDrawerHost(
         fun dp(v: Int): Int = (v * d).toInt()
 
         backgroundContent.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-
-        val scrim = FrameLayout(context).apply {
-            setBackgroundColor(Color.argb(175, 2, 4, 10))
-            isClickable = true
-            setOnClickListener { dismiss() }
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
+        val scrim = createFrostedScrim(context, tokens)
 
         val drawerCard = LiquidGlassCardView(context).apply {
             setCornerRadiusDp(28f)
             applyTheme(tokens, lowRam)
-            setAlwaysHighlightGlass(true)
             setOnClickListener { }
             layoutParams = FrameLayout.LayoutParams(
                 dp(widthDp),
@@ -746,17 +821,13 @@ class GlassSideDrawerHost(
         }
         val contentCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
         }
         val preferredFocus = builder(contentCol) { dismiss() }
         scroll.addView(contentCol)
         drawerCard.addView(scroll)
         scrim.addView(drawerCard)
 
-        animateDrawerEntrance(scrim, drawerCard, dp(48).toFloat(), tokens)
-        hostFrame.addView(scrim)
-        currentOverlay = scrim
+        attachAndAnimateDrawer(scrim, drawerCard, dp(40).toFloat(), tokens)
         preferredFocus?.post { preferredFocus.requestFocus() }
     }
 
@@ -775,16 +846,11 @@ class GlassSideDrawerHost(
         fun dp(v: Int): Int = (v * d).toInt()
 
         backgroundContent.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        val scrim = createFrostedScrim(context, tokens)
 
-        val scrim = FrameLayout(context).apply {
-            setBackgroundColor(Color.argb(185, 2, 4, 10))
-            isClickable = true
-            setOnClickListener { dismiss() }
-        }
         val dialogCard = LiquidGlassCardView(context).apply {
             setCornerRadiusDp(26f)
             applyTheme(tokens, lowRam)
-            setAlwaysHighlightGlass(true)
             setOnClickListener {}
             layoutParams = FrameLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
             setPadding(dp(24), dp(20), dp(24), dp(20))
@@ -816,9 +882,7 @@ class GlassSideDrawerHost(
         dialogCard.addView(col)
         scrim.addView(dialogCard)
 
-        animateDrawerEntrance(scrim, dialogCard, 0f, tokens)
-        hostFrame.addView(scrim)
-        currentOverlay = scrim
+        attachAndAnimateDrawer(scrim, dialogCard, 0f, tokens)
         confirmBtn.post { confirmBtn.requestFocus() }
     }
 
@@ -841,17 +905,11 @@ class GlassSideDrawerHost(
         fun dp(v: Int): Int = (v * d).toInt()
 
         backgroundContent.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-
-        val scrim = FrameLayout(context).apply {
-            setBackgroundColor(Color.argb(180, 3, 5, 10))
-            isClickable = true
-            setOnClickListener { dismiss() }
-        }
+        val scrim = createFrostedScrim(context, tokens)
 
         val dialogCard = LiquidGlassCardView(context).apply {
             setCornerRadiusDp(26f)
             applyTheme(tokens, lowRam)
-            setAlwaysHighlightGlass(true)
             setOnClickListener {}
             layoutParams = FrameLayout.LayoutParams(dp(450), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
             setPadding(dp(24), dp(20), dp(24), dp(20))
@@ -911,30 +969,36 @@ class GlassSideDrawerHost(
         dialogCard.addView(col)
         scrim.addView(dialogCard)
 
-        animateDrawerEntrance(scrim, dialogCard, 0f, tokens)
-        hostFrame.addView(scrim)
-        currentOverlay = scrim
+        attachAndAnimateDrawer(scrim, dialogCard, 0f, tokens)
         input.post { input.requestFocus() }
     }
 
-    private fun animateDrawerEntrance(scrim: View, card: View, slidePx: Float, tokens: ThemeTokens) {
-        if (tokens.reduceMotion || tokens.animationSpeed <= 0f) return
-        val ease = PathInterpolator(0.22f, 1f, 0.36f, 1f)
-        scrim.alpha = 0f
-        scrim.animate().alpha(1f).setDuration(170L).start()
+    private fun attachAndAnimateDrawer(scrim: FrameLayout, card: View, slidePx: Float, tokens: ThemeTokens) {
+        scrim.alpha = 1f
+        card.alpha = 1f
+        hostFrame.addView(scrim)
+        currentOverlay = scrim
 
-        card.alpha = 0f
-        card.scaleX = 0.96f
-        card.scaleY = 0.96f
-        card.translationX = slidePx
-        card.animate()
-            .translationX(0f)
-            .scaleX(1f)
-            .scaleY(1f)
-            .alpha(1f)
-            .setInterpolator(ease)
-            .setDuration(210L)
-            .start()
+        // Keep floating pointer & soft focus lens above drawer scrim
+        val toFront = ArrayList<View>()
+        for (i in 0 until hostFrame.childCount) {
+            val ch = hostFrame.getChildAt(i)
+            if (ch is TvFocusGlideOverlay || ch.javaClass.simpleName == "AirMouseOverlayView") {
+                toFront.add(ch)
+            }
+        }
+        toFront.forEach { it.bringToFront() }
+
+        if (!tokens.reduceMotion && tokens.animationSpeed > 0f && slidePx != 0f) {
+            card.translationX = slidePx
+            card.post {
+                card.animate()
+                    .translationX(0f)
+                    .setInterpolator(PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                    .setDuration(190L)
+                    .start()
+            }
+        }
     }
 }
 

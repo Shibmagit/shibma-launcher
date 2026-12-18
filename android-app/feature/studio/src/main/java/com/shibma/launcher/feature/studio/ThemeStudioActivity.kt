@@ -216,11 +216,12 @@ class ThemeStudioActivity : AppCompatActivity() {
         splitContent.addView(rightScroll)
 
         rootFrame.addView(splitContent)
+        applyThemeLive()
         drawerHost = GlassSideDrawerHost(rootFrame, splitContent)
         focusOverlay = TvGlassUi.attachFocusOverlay(rootFrame, tokens, prefs.isFocusGlideEnabled())
+        previewCard.setBackdropSource(backdrop)
         setContentView(rootFrame)
 
-        applyThemeLive()
         rebuildAll()
     }
 

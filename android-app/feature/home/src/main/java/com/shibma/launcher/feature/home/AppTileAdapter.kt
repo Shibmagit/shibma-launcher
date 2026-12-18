@@ -30,10 +30,10 @@ import com.shibma.launcher.core.system.LowRamMonitor
 import java.util.concurrent.Executors
 
 /**
- * Renders Apple tvOS-proportioned 16:9 widescreen Smart TV app cards:
- * - Full-bleed Leanback banners strictly clipped inside rounded Liquid Glass squircles
- * - Non-banner apps receive a 2-tone harmonious brand mesh + radial icon backlight disc
- * - Bounded memory caches + off-thread decoding for 1 GB RAM safety
+ * Authentic Apple tvOS 16:9 poster & icon cards:
+ * - Pure unlabelled squircle cards clipped strictly by GPU ViewOutlineProvider (zero text collision)
+ * - Clean caption title rendered right below each tile that brightens smoothly on focus
+ * - Dual-tone harmonious brand gradient + radial icon backlight disc for non-banner apps
  */
 class AppTileAdapter(
     private val context: Context,
@@ -88,31 +88,38 @@ class AppTileAdapter(
         fun dp(v: Int): Int = (v * d).toInt()
 
         val widescreenH = when (iconSizeMode) {
-            IconSizeMode.COMPACT -> if (compactDockMode) dp(104) else dp(112)
-            IconSizeMode.MEDIUM -> if (compactDockMode) dp(124) else dp(130)
-            IconSizeMode.LARGE -> if (compactDockMode) dp(144) else dp(152)
+            IconSizeMode.COMPACT -> if (compactDockMode) dp(98) else dp(108)
+            IconSizeMode.MEDIUM -> if (compactDockMode) dp(116) else dp(124)
+            IconSizeMode.LARGE -> if (compactDockMode) dp(136) else dp(144)
         }
-        val cardW = when {
+        val outerW = when {
             !compactDockMode -> ViewGroup.LayoutParams.MATCH_PARENT
-            iconSizeMode == IconSizeMode.COMPACT -> dp(188)
-            iconSizeMode == IconSizeMode.LARGE -> dp(256)
-            else -> dp(224)
+            iconSizeMode == IconSizeMode.COMPACT -> dp(184)
+            iconSizeMode == IconSizeMode.LARGE -> dp(252)
+            else -> dp(216)
         }
         val iconPx = when (iconSizeMode) {
-            IconSizeMode.COMPACT -> dp(42)
-            IconSizeMode.MEDIUM -> dp(52)
-            IconSizeMode.LARGE -> dp(64)
+            IconSizeMode.COMPACT -> dp(48)
+            IconSizeMode.MEDIUM -> dp(58)
+            IconSizeMode.LARGE -> dp(70)
+        }
+
+        val outerCol = LinearLayout(parent.context).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            layoutParams = RecyclerView.LayoutParams(outerW, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                val mh = dp(8)
+                val mv = dp(6)
+                setMargins(mh, mv, mh, dp(8))
+            }
         }
 
         val card = LiquidGlassCardView(parent.context).apply {
             isFocusable = true
             isFocusableInTouchMode = false
             isClickable = true
-            layoutParams = RecyclerView.LayoutParams(cardW, widescreenH).apply {
-                val mh = dp(8)
-                val mv = dp(8)
-                setMargins(mh, mv, mh, mv)
-            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, widescreenH)
         }
 
         val innerFrame = FrameLayout(parent.context).apply {
@@ -122,7 +129,7 @@ class AppTileAdapter(
             )
         }
 
-        // Rich 2-tone gradient canvas shown behind non-banner app icons
+        // Rich harmonious 2-tone canvas shown behind centered icon apps
         val meshBackdropView = View(parent.context).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -131,7 +138,7 @@ class AppTileAdapter(
         }
         innerFrame.addView(meshBackdropView)
 
-        // Full-bleed TV artwork (clipped seamlessly inside LiquidGlassCardView dispatchDraw)
+        // Full-bleed HD widescreen TV banner artwork
         val bannerView = ImageView(parent.context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             layoutParams = FrameLayout.LayoutParams(
@@ -142,15 +149,15 @@ class AppTileAdapter(
         }
         innerFrame.addView(bannerView)
 
-        // Centered Apple TV-style icon presentation with radial ambient backlight disc
+        // Centered crisp icon + soft ambient disc (zero overlapping label inside tile!)
         val iconCenterBox = FrameLayout(parent.context).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
-            ).apply { bottomMargin = dp(22) }
+            )
         }
         val iconHaloDisc = View(parent.context).apply {
-            layoutParams = FrameLayout.LayoutParams(iconPx + dp(26), iconPx + dp(26), Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(iconPx + dp(34), iconPx + dp(34), Gravity.CENTER)
         }
         val iconView = ImageView(parent.context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -160,51 +167,34 @@ class AppTileAdapter(
         iconCenterBox.addView(iconView)
         innerFrame.addView(iconCenterBox)
 
-        // Subtle bottom cinematic scrim
-        val bottomScrim = View(parent.context).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.TRANSPARENT, Color.argb(110, 4, 6, 12), Color.argb(200, 3, 5, 10))
-            )
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(54),
-                Gravity.BOTTOM
-            )
-        }
-        innerFrame.addView(bottomScrim)
-
-        // Top-right badge row (Star / Lock / TV pill)
+        // Small subtle corner badge (Lock / Star)
         val badgeIcon = ImageView(parent.context).apply {
             layoutParams = FrameLayout.LayoutParams(dp(14), dp(14), Gravity.TOP or Gravity.END).apply {
-                topMargin = dp(9)
-                marginEnd = dp(11)
+                topMargin = dp(8)
+                marginEnd = dp(10)
             }
             visibility = View.GONE
         }
         innerFrame.addView(badgeIcon)
 
-        val textCol = LinearLayout(parent.context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM
-            ).apply {
-                setMargins(dp(13), dp(4), dp(13), dp(10))
-            }
-        }
+        card.addView(innerFrame)
+        outerCol.addView(card)
+
+        // Apple tvOS signature title cleanly underneath the 16:9 squircle
         val labelView = TextView(parent.context).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            textSize = if (iconSizeMode == IconSizeMode.LARGE) 14.5f else 13f
-            setShadowLayer(4f, 0f, 1.5f, Color.argb(160, 0, 0, 0))
+            gravity = Gravity.CENTER_HORIZONTAL
+            textSize = if (iconSizeMode == IconSizeMode.LARGE) 13.5f else 12.5f
+            setShadowLayer(4f, 0f, 1.5f, Color.argb(150, 0, 0, 0))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
         }
-        textCol.addView(labelView)
-        innerFrame.addView(textCol)
+        outerCol.addView(labelView)
 
-        card.addView(innerFrame)
-        return TileViewHolder(card, meshBackdropView, bannerView, iconCenterBox, iconHaloDisc, iconView, badgeIcon, labelView)
+        return TileViewHolder(outerCol, card, meshBackdropView, bannerView, iconCenterBox, iconHaloDisc, iconView, badgeIcon, labelView)
     }
 
     override fun onBindViewHolder(holder: TileViewHolder, position: Int) {
@@ -213,8 +203,8 @@ class AppTileAdapter(
         holder.card.applyTheme(tokens, lowRamMode)
         holder.labelView.typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
         holder.labelView.text = app.label
-        holder.labelView.setTextColor(Color.WHITE)
-        holder.labelView.alpha = 0.90f
+        holder.labelView.setTextColor(tokens.primaryTextColor)
+        holder.labelView.alpha = 0.78f
 
         val isLocked = app.packageName in lockedPackages
         val isPinned = app.packageName in pinnedPackages
@@ -224,7 +214,7 @@ class AppTileAdapter(
                 holder.badgeIcon.visibility = View.VISIBLE
             }
             isPinned && !compactDockMode -> {
-                holder.badgeIcon.setImageDrawable(TvVectorDrawable(TvIconKind.STAR, tokens.accentColor))
+                holder.badgeIcon.setImageDrawable(TvVectorDrawable(TvIconKind.STAR, Color.argb(210, 255, 255, 255)))
                 holder.badgeIcon.visibility = View.VISIBLE
             }
             else -> {
@@ -238,7 +228,13 @@ class AppTileAdapter(
             true
         }
         holder.card.setOnFocusChangeListener { _, hasFocus ->
-            holder.labelView.alpha = if (hasFocus) 1.0f else 0.88f
+            holder.labelView.alpha = if (hasFocus) 1.0f else 0.78f
+            if (!tokens.reduceMotion && tokens.animationSpeed > 0f) {
+                holder.labelView.animate()
+                    .translationY(if (hasFocus) 3f else 0f)
+                    .setDuration(140L)
+                    .start()
+            }
             if (hasFocus) {
                 val brand = LowRamMonitor.getCachedBrandColor(app.packageName) ?: tokens.accentColor
                 onAppFocused?.invoke(app, brand)
@@ -296,23 +292,23 @@ class AppTileAdapter(
     }
 
     private fun applyBrandMesh(holder: TileViewHolder, @ColorInt brand: Int) {
-        val topLeft = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF141B2D.toInt() else 0xFFE2E8F0.toInt(), 0.36f)
-        val bottomRight = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF060913.toInt() else 0xFFCBD5E1.toInt(), 0.68f)
+        val topLeft = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF1A2236.toInt() else 0xFFE2E8F0.toInt(), 0.34f)
+        val bottomRight = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF070B14.toInt() else 0xFFCBD5E1.toInt(), 0.72f)
         holder.meshBackdropView.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(
-                ColorUtils.setAlphaComponent(topLeft, 195),
-                ColorUtils.setAlphaComponent(bottomRight, 225)
+                ColorUtils.setAlphaComponent(topLeft, 210),
+                ColorUtils.setAlphaComponent(bottomRight, 232)
             )
         )
         val d = context.resources.displayMetrics.density
         val haloBg = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             gradientType = GradientDrawable.RADIAL_GRADIENT
-            gradientRadius = 38f * d
+            gradientRadius = 46f * d
             colors = intArrayOf(
-                ColorUtils.setAlphaComponent(Color.WHITE, if (tokens.isDark) 58 else 145),
-                ColorUtils.setAlphaComponent(brand, if (tokens.isDark) 74 else 90),
+                ColorUtils.setAlphaComponent(Color.WHITE, if (tokens.isDark) 62 else 145),
+                ColorUtils.setAlphaComponent(brand, if (tokens.isDark) 78 else 90),
                 Color.TRANSPARENT
             )
         }
@@ -320,6 +316,7 @@ class AppTileAdapter(
     }
 
     class TileViewHolder(
+        outerContainer: View,
         val card: LiquidGlassCardView,
         val meshBackdropView: View,
         val bannerView: ImageView,
@@ -329,5 +326,5 @@ class AppTileAdapter(
         val badgeIcon: ImageView,
         val labelView: TextView,
         var boundPackage: String = ""
-    ) : RecyclerView.ViewHolder(card)
+    ) : RecyclerView.ViewHolder(outerContainer)
 }

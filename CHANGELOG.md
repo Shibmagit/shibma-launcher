@@ -2,6 +2,18 @@
 
 All notable changes to **Shibma Launcher** are documented in this file.
 
+## [v1.3.0] — Real Backdrop Blur, Crisp Hardware Squircles & Bug Fixes
+
+### Fixed
+- **Studio Crash:** Fixed `UninitializedPropertyAccessException` in `ThemeStudioActivity` caused by attaching the focus overlay before theme tokens initialized.
+- **Control Center, Tools & Options Drawers:** Fixed `GlassSideDrawerHost` attaching scrims and drawer cards cleanly before running slide animations (removing detached `alpha = 0f` animation drops on Android 7.1.2) and ensured overlays stay cleanly above the frosted scrim.
+- **Header Overlap & Clipping:** Enabled strict viewport clipping on `HomeActivity` `ScrollView` so scrolled grids never overlap the top navigation capsule or `Controls` pill.
+- **Blurry Corners & Stretched OEM Banners:** Replaced `Canvas.clipPath` with GPU `ViewOutlineProvider` (`clipToOutline = true`) for sub-pixel anti-aliased squircle corners and shadows, upgraded banner/icon caches to sharp `ARGB_8888` (`440–560px` banners, `160–192px` icons), and filtered out square OEM banners so icons never get cropped.
+
+### Improved & Added
+- **Real Backdrop Blur Engine (`RealGlassBackdropEngine`):** Added `RenderScript` hardware Gaussian blur (`ScriptIntrinsicBlur`) + Apple-style `1.42x` vibrancy saturation boost across floating capsules, Studio preview, and full-screen frosted drawers on API 24–30, plus `RenderEffect` / AGSL `RuntimeShader` SDF lens optics on Android 13+.
+- **Authentic Apple tvOS Home Layout:** Replaced the enclosed Hero box with an open borderless Spotlight stage, removed noisy focus wireframes in favor of Apple's 2-lobe directional specular rim, and placed crisp app titles cleanly underneath pure 16:9 poster/icon squircles.
+
 ## [v1.2.0] — Apple tvOS Liquid Glass Engine, Gliding Focus & Control Center
 
 ### Added & Redesigned

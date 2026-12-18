@@ -4,10 +4,8 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
@@ -18,11 +16,10 @@ import android.widget.ScrollView
 import androidx.annotation.ColorInt
 
 /**
- * Zero-RAM Apple TV-style floating selection lens overlay.
+ * Restrained Zero-RAM Apple tvOS gliding halo overlay.
  *
- * Smoothly glides and morphs bounds between ANY two focused UI elements (top nav tabs,
- * Top Shelf app tiles, grid cards, sliders, or side drawer action cards) using ~1 KB of memory
- * and pure Canvas geometry—zero offscreen shadow bitmaps.
+ * Smoothly glides a soft feathered focus glow between focused tiles, capsule tabs, and menu items
+ * (~1 KB RAM, zero shadow bitmaps, skips non-interactive full-width wrapper panels).
  */
 class TvFocusGlideOverlay @JvmOverloads constructor(
     context: Context,
@@ -47,7 +44,7 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
     private val easeOut = PathInterpolator(0.20f, 1f, 0.34f, 1f)
 
     private val outerHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val lensRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val softRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val rootLoc = IntArray(2)
     private val targetLoc = IntArray(2)
 
@@ -70,33 +67,9 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
     fun applyTheme(newTokens: ThemeTokens, enableGlide: Boolean = true) {
         tokens = newTokens
         glideEnabled = enableGlide && !newTokens.reduceMotion && newTokens.animationSpeed > 0f
-        rebuildPaints()
+        outerHaloPaint.strokeWidth = dp(9.0f)
+        softRimPaint.strokeWidth = dp(1.25f)
         invalidate()
-    }
-
-    private fun rebuildPaints() {
-        outerHaloPaint.strokeWidth = dp(7.5f)
-        lensRimPaint.strokeWidth = dp(1.9f)
-        updateRimGradient()
-    }
-
-    private fun updateRimGradient() {
-        if (currentRect.width() <= 1f || currentRect.height() <= 1f) return
-        val boost = if (travelProgress < 0.99f) 245 else 210
-        lensRimPaint.shader = LinearGradient(
-            currentRect.left,
-            currentRect.top,
-            currentRect.right,
-            currentRect.bottom,
-            intArrayOf(
-                Color.argb(boost, 255, 255, 255),
-                withAlpha(tokens.accentColor, 205),
-                withAlpha(tokens.secondaryAccentColor, 185),
-                Color.argb(235, 255, 255, 255)
-            ),
-            floatArrayOf(0f, 0.34f, 0.68f, 1f),
-            Shader.TileMode.CLAMP
-        )
     }
 
     override fun onAttachedToWindow() {
@@ -123,8 +96,8 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
     private fun isEligibleFocusTarget(v: View?): Boolean {
         if (v == null || !v.isShown || v.width <= 0 || v.height <= 0) return false
         if (v is EditText || v is ScrollView) return false
-        // Skip oversized containers (> 82% of viewport width AND > 70% height)
-        if (width > 0 && height > 0 && v.width > width * 0.85f && v.height > height * 0.72f) return false
+        // Skip oversized wrapper panels so only crisp cards, tabs & action rows receive selection glow
+        if (width > 0 && v.width > width * 0.72f) return false
         return v is LiquidGlassCardView || v.parent is GlassSegmentedNavBar || (v.isFocusable && v !is ViewGroup)
     }
 
@@ -153,7 +126,6 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
             targetCornerPx = destCorner
             hasSelection = true
             travelProgress = 1f
-            updateRimGradient()
             invalidate()
             return
         }
@@ -166,7 +138,7 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
         glideAnimator?.cancel()
         val speed = tokens.animationSpeed.coerceIn(0.6f, 1.8f)
         glideAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = (160f / speed).toLong()
+            duration = (155f / speed).toLong()
             interpolator = easeOut
             addUpdateListener { anim ->
                 val t = anim.animatedValue as Float
@@ -178,7 +150,6 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
                     lerp(fromRect.bottom, targetRect.bottom, t)
                 )
                 currentCornerPx = lerp(fromCornerPx, targetCornerPx, t)
-                updateRimGradient()
                 invalidate()
             }
             start()
@@ -187,9 +158,8 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
 
     private fun syncTrackedBoundsImmediately() {
         val v = trackedView ?: return
-        if (!v.isShown || !v.hasFocus() && !v.isFocused) return
+        if (!v.isShown || (!v.hasFocus() && !v.isFocused)) return
         if (glideAnimator?.isRunning == true) {
-            // Keep updating destination cleanly if a scroll is occurring mid-glide
             measureProjectedTargetBounds(v, targetRect)
             return
         }
@@ -200,7 +170,6 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
             currentCornerPx = c
             targetRect.set(dest)
             targetCornerPx = c
-            updateRimGradient()
             invalidate()
         }
     }
@@ -212,10 +181,7 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
         val rawTop = (targetLoc[1] - rootLoc[1]).toFloat()
         val currentW = v.width * v.scaleX
         val currentH = v.height * v.scaleY
-        val desiredScale = when (v) {
-            is LiquidGlassCardView -> v.getFocusScaleFactor()
-            else -> 1.0f
-        }
+        val desiredScale = if (v is LiquidGlassCardView) v.getFocusScaleFactor() else 1.0f
         val ratio = if (v.scaleX > 0.1f) desiredScale / v.scaleX else 1f
         val projW = currentW * ratio
         val projH = currentH * ratio
@@ -238,14 +204,15 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         if (!glideEnabled || !hasSelection || currentRect.isEmpty) return
 
-        // Soft bloom aura peaking subtly during glide transitions so focus motion feels magnetic
         val moving = travelProgress < 0.99f
-        val haloAlpha = if (moving) 92 else 46
-        outerHaloPaint.color = withAlpha(tokens.accentColor, (haloAlpha * tokens.glass.fresnelIntensity.coerceIn(0.4f, 1.4f)).toInt().coerceIn(18, 120))
+        val haloAlpha = if (moving) 58 else 26
+        val rimAlpha = if (moving) 165 else 95
+        outerHaloPaint.color = withAlpha(tokens.accentColor, haloAlpha)
+        softRimPaint.color = Color.argb(rimAlpha, 255, 255, 255)
         canvas.drawRoundRect(currentRect, currentCornerPx, currentCornerPx, outerHaloPaint)
-
-        // Crisp floating perimeter specular lens (drawn on edge only -> interior stays 100% unobstructed)
-        canvas.drawRoundRect(currentRect, currentCornerPx, currentCornerPx, lensRimPaint)
+        if (moving) {
+            canvas.drawRoundRect(currentRect, currentCornerPx, currentCornerPx, softRimPaint)
+        }
     }
 
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
