@@ -2,6 +2,20 @@
 
 All notable changes to **Shibma Launcher** are documented in this file.
 
+## [v1.1.0] — Flagship TV UI & Optical Liquid Glass Redesign
+
+### Changed & Improved
+- **Restrained Optical Liquid Glass & Reactive Focus Staging (`:core:design`):**
+  - Redesigned `LiquidGlassCardView` with calm translucent smoked glass (`1dp` top-sheen hairline) at rest, reserving outer bloom, inner corner highlights, `SweepGradient` prismatic edge refraction, and `1.06x` focus zoom for focused/hovered cards so interfaces stay clean and legible.
+  - Added brand-color extraction (`LowRamMonitor`) and reactive ambient backdrop tinting (`LiquidGlassBackdropView.setReactiveFocusAccent`) that subtly follows the focused app card.
+  - Added crisp Canvas vector iconography (`TvVectorDrawable`) and reusable D-pad-first glass controls (`TvGlassUi` icon pills, animated toggle switches, `DPAD_LEFT/RIGHT` optical sliders, action row cards, and slide-over `GlassSideDrawerHost` drawers) replacing unstyled OS dialogs across launcher workflows.
+- **10-Foot Widescreen Home Screen & Shelves (`:feature:home`, `:core:system`):**
+  - Switched Home tiles (`AppTileAdapter`) to 16:9 widescreen Android TV cards prioritizing crisp Leanback banners with bottom readability scrims and vibrant brand-tinted glass fallbacks for handheld icons.
+  - Redesigned `HomeActivity` with an uncluttered editorial header (light clock/date/status + horizontal `TvGlassUi` icon pill bar), focused spotlight subtitle bar, category pills, horizontal Favourites & Recently Opened shelves, tuned `4–5` column grids, and slide-over glass drawers for Quick Settings, Search, Sort, PIN entry, and App Actions.
+- **Unified Glass Experience Across All Sub-Screens (`:feature:studio`, `:feature:remote`, `:feature:store`, `:feature:devicentre`):**
+  - Rebuilt `ThemeStudioActivity` and `DeviceCentreActivity` with two-pane split TV layouts, live interactive Liquid Glass card previews, and D-pad glass sliders/toggles.
+  - Rebuilt `AppManagerActivity`, `ShibmaStoreActivity`, `InputSettingsActivity`, and `FileManagerActivity` with glass header pills, uniform action row cards, and slide-over `GlassSideDrawerHost` panels.
+
 ## [v1.0.0] — Complete Modular Implementation (Phases 1–7 Core Features)
 
 ### Added

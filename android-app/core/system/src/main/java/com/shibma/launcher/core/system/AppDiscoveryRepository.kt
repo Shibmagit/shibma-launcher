@@ -6,9 +6,16 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.graphics.Bitmap
 import android.os.Build
 import java.io.File
 import java.util.concurrent.Executors
+
+data class TileVisual(
+    val banner: Bitmap?,
+    val icon: Bitmap?,
+    val brandColor: Int
+)
 
 data class AppEntry(
     val label: String,
@@ -67,6 +74,36 @@ class AppDiscoveryRepository(private val context: Context) {
             }
         }
         return map.values.sortedBy { it.label.lowercase() }
+    }
+
+    fun loadTileVisual(
+        entry: AppEntry,
+        lowRamMode: Boolean,
+        maxIconPx: Int
+    ): TileVisual {
+        val pm = context.packageManager
+        val bannerMaxW = if (lowRamMode) 224 else 320
+        val bannerMaxH = if (lowRamMode) 126 else 180
+
+        val bannerDrawable = runCatching {
+            pm.getActivityBanner(ComponentName(entry.packageName, entry.activityName))
+                ?: pm.getApplicationBanner(entry.packageName)
+        }.getOrNull()
+        val bannerBmp = bannerDrawable?.let { LowRamMonitor.toBoundedBannerBitmap(it, bannerMaxW, bannerMaxH) }
+
+        val iconBmp = runCatching {
+            val d = pm.getApplicationIcon(entry.packageName)
+            LowRamMonitor.toBoundedBitmap(d, maxIconPx)
+        }.getOrNull()
+
+        val cachedBrand = LowRamMonitor.getCachedBrandColor(entry.packageName)
+        val brandColor = cachedBrand ?: run {
+            val sample = iconBmp ?: bannerBmp
+            val extracted = if (sample != null) LowRamMonitor.extractVibrantBrandColor(sample) else 0xFF38BDF8.toInt()
+            LowRamMonitor.cacheBrandColor(entry.packageName, extracted)
+            extracted
+        }
+        return TileVisual(banner = bannerBmp, icon = iconBmp, brandColor = brandColor)
     }
 
     fun findLiveTvIntent(): Intent? {

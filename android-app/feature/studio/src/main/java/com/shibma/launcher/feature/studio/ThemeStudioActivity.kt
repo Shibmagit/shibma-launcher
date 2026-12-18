@@ -1,19 +1,16 @@
 package com.shibma.launcher.feature.studio
 
-import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
-import android.net.Uri
+import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
-import android.view.View
+import android.view.KeyEvent
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +18,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.shibma.launcher.core.design.AccentSwatches
 import com.shibma.launcher.core.design.FontChoice
 import com.shibma.launcher.core.design.GlassProfileMode
+import com.shibma.launcher.core.design.GlassSideDrawerHost
 import com.shibma.launcher.core.design.IconShapePreset
 import com.shibma.launcher.core.design.LiquidGlassBackdropView
 import com.shibma.launcher.core.design.LiquidGlassCardView
@@ -28,6 +26,9 @@ import com.shibma.launcher.core.design.ThemeConfig
 import com.shibma.launcher.core.design.ThemeEngine
 import com.shibma.launcher.core.design.ThemePreset
 import com.shibma.launcher.core.design.ThemeTokens
+import com.shibma.launcher.core.design.TvGlassUi
+import com.shibma.launcher.core.design.TvIconKind
+import com.shibma.launcher.core.design.TvVectorDrawable
 import com.shibma.launcher.core.design.WallpaperDecoder
 import com.shibma.launcher.core.design.WallpaperStyle
 import com.shibma.launcher.core.system.BackupRestoreManager
@@ -39,19 +40,19 @@ import com.shibma.launcher.core.system.ShibmaPrefs
 import com.shibma.launcher.feature.remote.InputSettingsActivity
 
 /**
- * Shibma Theme Studio:
- * Organized 5-tab TV customization centre with live Liquid Glass preview,
- * all 12 optical glass sliders, wallpapers, layouts, themes import/export,
- * security PIN & full backup/restore.
+ * Shibma Theme Studio — Flagship Two-Pane Smart TV Customization Hub:
+ * - Left Rail: Appearance, Liquid Glass, Home Screen, Navigation, Performance & Backup
+ * - Right Pane: Live 16:9 Glass Card Preview + D-pad-first toggles & left/right glass sliders
+ * - Zero stock OS Switch/SeekBar/AlertDialog widgets
  */
 class ThemeStudioActivity : AppCompatActivity() {
 
-    private enum class StudioSection(val title: String) {
-        APPEARANCE("Appearance"),
-        LIQUID_GLASS("Liquid Glass"),
-        HOME_SCREEN("Home Screen"),
-        NAVIGATION("Navigation"),
-        PERFORMANCE("Performance & Backup")
+    private enum class StudioSection(val title: String, val icon: TvIconKind) {
+        APPEARANCE("Appearance", TvIconKind.STUDIO),
+        LIQUID_GLASS("Liquid Glass", TvIconKind.DISPLAY),
+        HOME_SCREEN("Home Screen", TvIconKind.APPS_GRID),
+        NAVIGATION("Navigation & Remote", TvIconKind.REMOTE),
+        PERFORMANCE("Performance & Backup", TvIconKind.DEVICE)
     }
 
     private lateinit var prefs: ShibmaPrefs
@@ -61,11 +62,16 @@ class ThemeStudioActivity : AppCompatActivity() {
     private var wallpaperDominantColor: Int? = null
     private var activeSection = StudioSection.APPEARANCE
 
+    private lateinit var rootFrame: FrameLayout
+    private lateinit var splitContent: LinearLayout
     private lateinit var backdrop: LiquidGlassBackdropView
+    private lateinit var leftNavCol: LinearLayout
     private lateinit var previewCard: LiquidGlassCardView
+    private lateinit var previewIcon: ImageView
     private lateinit var previewTitle: TextView
     private lateinit var previewSub: TextView
     private lateinit var sectionContainer: LinearLayout
+    private lateinit var drawerHost: GlassSideDrawerHost
 
     private val pickWallpaperLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@registerForActivityResult
@@ -78,7 +84,7 @@ class ThemeStudioActivity : AppCompatActivity() {
                 customWallpaperUri = uri.toString()
             )
         }
-        rebuildActiveSection()
+        rebuildAll()
     }
 
     private var pendingBackupMode = "BACKUP_FULL"
@@ -106,7 +112,7 @@ class ThemeStudioActivity : AppCompatActivity() {
                 themeConfig = prefs.getThemeConfig()
             }
             applyThemeLive()
-            rebuildActiveSection()
+            rebuildAll()
             Toast.makeText(this, "Imported successfully!", Toast.LENGTH_SHORT).show()
         }.onFailure {
             Toast.makeText(this, "Invalid JSON file", Toast.LENGTH_SHORT).show()
@@ -118,89 +124,108 @@ class ThemeStudioActivity : AppCompatActivity() {
         prefs = ShibmaPrefs(this)
         themeConfig = prefs.getThemeConfig()
 
-        val rootFrame = FrameLayout(this)
-        backdrop = LiquidGlassBackdropView(this)
-        rootFrame.addView(backdrop)
-
         val d = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * d).toInt()
 
-        val mainCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(18), dp(24), dp(18))
+        rootFrame = FrameLayout(this)
+        backdrop = LiquidGlassBackdropView(this)
+        rootFrame.addView(backdrop)
+
+        splitContent = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(26), dp(22), dp(26), dp(20))
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
 
-        // Top Live Preview + Tabs
+        // Left Category Rail + Live Card Preview
+        val leftPane = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(dp(260), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                marginEnd = dp(20)
+            }
+        }
+        leftPane.addView(TextView(this).apply {
+            text = "Shibma Theme Studio"
+            textSize = 20f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(dp(4), 0, 0, dp(2))
+        })
+        leftPane.addView(TextView(this).apply {
+            text = "Customize themes, optics & layout"
+            textSize = 11.5f
+            setTextColor(0xFF94A3B8.toInt())
+            setPadding(dp(4), 0, 0, dp(12))
+        })
+
+        // Live 16:9 Liquid Glass Tile Preview
         previewCard = LiquidGlassCardView(this).apply {
             isFocusable = true
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
-            setPadding(dp(18), dp(14), dp(18), dp(14))
+            setAlwaysHighlightGlass(true)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(128)).apply {
+                bottomMargin = dp(12)
+            }
+            setPadding(dp(16), dp(14), dp(16), dp(14))
         }
-        val prevRow = LinearLayout(this).apply {
+        val prevCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        previewTitle = TextView(this).apply { textSize = 18f }
-        previewSub = TextView(this).apply { textSize = 12f }
-        prevRow.addView(previewTitle)
-        prevRow.addView(previewSub)
-        previewCard.addView(prevRow)
-        mainCol.addView(previewCard)
-
-        val tabRow = LinearLayout(this).apply {
+        val prevTop = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
+            gravity = Gravity.CENTER_VERTICAL
         }
-        StudioSection.entries.forEach { sec ->
-            val btn = LiquidGlassCardView(this).apply {
-                isFocusable = true
-                isClickable = true
-                setCornerRadiusDp(12f)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = dp(6)
-                }
-                setPadding(dp(10), dp(9), dp(10), dp(9))
-                setOnClickListener {
-                    activeSection = sec
-                    rebuildActiveSection()
-                }
-                addView(TextView(context).apply {
-                    text = sec.title
-                    textSize = 12f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                })
-            }
-            tabRow.addView(btn)
+        previewIcon = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(10) }
         }
-        mainCol.addView(tabRow)
+        previewTitle = TextView(this).apply { textSize = 15.5f }
+        prevTop.addView(previewIcon)
+        prevTop.addView(previewTitle)
+        previewSub = TextView(this).apply {
+            textSize = 11.5f
+            setPadding(0, dp(6), 0, 0)
+        }
+        prevCol.addView(prevTop)
+        prevCol.addView(previewSub)
+        previewCard.addView(prevCol)
+        leftPane.addView(previewCard)
 
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
+        val navScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        leftNavCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        navScroll.addView(leftNavCol)
+        leftPane.addView(navScroll)
+        splitContent.addView(leftPane)
+
+        // Right Pane: Scrollable Controls
+        val rightScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
         }
         sectionContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(sectionContainer)
-        mainCol.addView(scroll)
+        rightScroll.addView(sectionContainer)
+        splitContent.addView(rightScroll)
 
-        rootFrame.addView(mainCol)
+        rootFrame.addView(splitContent)
+        drawerHost = GlassSideDrawerHost(rootFrame, splitContent)
         setContentView(rootFrame)
 
         applyThemeLive()
-        rebuildActiveSection()
+        rebuildAll()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_UP && event.keyCode == KeyEvent.KEYCODE_BACK && drawerHost.isOpen()) {
+            drawerHost.dismiss()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun updateThemeConfig(transform: (ThemeConfig) -> ThemeConfig) {
@@ -223,11 +248,38 @@ class ThemeStudioActivity : AppCompatActivity() {
 
         backdrop.applyTheme(tokens, wallpaper = decodedWp, lowRamMode = lowRam)
         previewCard.applyTheme(tokens, lowRamMode = lowRam)
-        previewTitle.text = "Shibma Theme Studio • ${tokens.preset.displayName}"
-        previewTitle.typeface = tokens.fontTypeface
+        previewCard.setBrandTintColor(tokens.accentColor)
+        previewIcon.setImageDrawable(TvVectorDrawable(TvIconKind.LIVE_TV, tokens.accentColor))
+        previewTitle.text = tokens.preset.displayName
+        previewTitle.typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
         previewTitle.setTextColor(tokens.primaryTextColor)
-        previewSub.text = "Profile: ${tokens.glass.profile.name} • Refraction ${(tokens.glass.refractionIntensity * 100).toInt()}% • Dispersion ${(tokens.glass.chromaticDispersion * 100).toInt()}% (Focus me to preview Fresnel rim!)"
+        previewSub.text =
+            "${tokens.glass.profile.name} · Refraction ${(tokens.glass.refractionIntensity * 100).toInt()}% · Dispersion ${(tokens.glass.chromaticDispersion * 100).toInt()}%"
         previewSub.setTextColor(tokens.secondaryTextColor)
+    }
+
+    private fun rebuildAll() {
+        rebuildNavRail()
+        rebuildActiveSection()
+    }
+
+    private fun rebuildNavRail() {
+        leftNavCol.removeAllViews()
+        StudioSection.entries.forEach { sec ->
+            leftNavCol.addView(
+                TvGlassUi.makeActionRowCard(
+                    context = this,
+                    title = sec.title,
+                    iconKind = sec.icon,
+                    selected = sec == activeSection,
+                    tokens = tokens,
+                    lowRam = lowRam
+                ) {
+                    activeSection = sec
+                    rebuildAll()
+                }
+            )
+        }
     }
 
     private fun rebuildActiveSection() {
@@ -242,409 +294,410 @@ class ThemeStudioActivity : AppCompatActivity() {
     }
 
     private fun buildAppearanceSection() {
-        val card = makeSectionCard("Theme Preset & Appearance")
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
+        addHeading("Built-in Theme Presets")
         ThemePreset.entries.forEach { preset ->
-            val selected = themeConfig.preset == preset
-            content.addView(makeChoiceButton(
-                title = "${if (selected) "● " else ""}${preset.displayName} — ${preset.subtitle}",
-                highlight = selected
-            ) {
-                updateThemeConfig { it.copy(preset = preset) }
-                rebuildActiveSection()
-            })
+            sectionContainer.addView(
+                TvGlassUi.makeActionRowCard(
+                    context = this,
+                    title = preset.displayName,
+                    subtitle = preset.subtitle,
+                    iconKind = TvIconKind.STUDIO,
+                    selected = themeConfig.preset == preset,
+                    tokens = tokens,
+                    lowRam = lowRam
+                ) {
+                    updateThemeConfig { it.copy(preset = preset) }
+                    rebuildAll()
+                }
+            )
         }
 
-        content.addView(makeToggle("Dark Mode (Uncheck for Light Mode)", themeConfig.isDark) { dark ->
-            updateThemeConfig { it.copy(isDark = dark) }
-            rebuildActiveSection()
-        })
+        sectionContainer.addView(
+            TvGlassUi.makeToggleRow(
+                context = this,
+                title = "Dark Mode Appearance",
+                subtitle = "Disable for crisp high-brightness Daylight Glass",
+                initialChecked = themeConfig.isDark,
+                tokens = tokens,
+                lowRam = lowRam,
+                iconKind = TvIconKind.DISPLAY
+            ) { dark ->
+                updateThemeConfig { it.copy(isDark = dark) }
+                rebuildAll()
+            }
+        )
 
-        content.addView(makeLabel("Accent Colour Swatches"))
+        addHeading("Accent Colour")
         val swatchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        AccentSwatches.ALL.take(5).forEach { (name, argb) ->
-            swatchRow.addView(makeSmallChip(name) {
+        AccentSwatches.ALL.take(4).forEach { (name, argb) ->
+            swatchRow.addView(TvGlassUi.makeIconPill(this, name, null, tokens, lowRam, highlighted = themeConfig.customAccentColor == argb) {
                 updateThemeConfig { it.copy(customAccentColor = argb) }
-                rebuildActiveSection()
+                rebuildAll()
             })
         }
-        swatchRow.addView(makeSmallChip("Hex/RGB") { showCustomHexColorDialog() })
-        content.addView(swatchRow)
+        swatchRow.addView(TvGlassUi.makeIconPill(this, "Custom Hex", TvIconKind.STUDIO, tokens, lowRam) {
+            showCustomHexDialog()
+        })
+        sectionContainer.addView(swatchRow)
 
-        content.addView(makeLabel("Icon Shape & Typography"))
+        addHeading("Icon Shape & Typography")
         val shapeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         IconShapePreset.entries.forEach { shape ->
-            shapeRow.addView(makeSmallChip(shape.displayName) {
+            shapeRow.addView(TvGlassUi.makeIconPill(this, shape.displayName, null, tokens, lowRam, highlighted = themeConfig.iconShape == shape) {
                 updateThemeConfig { it.copy(iconShape = shape) }
-                rebuildActiveSection()
+                rebuildAll()
             })
         }
-        content.addView(shapeRow)
+        sectionContainer.addView(shapeRow)
 
         val fontRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         FontChoice.entries.forEach { fc ->
-            fontRow.addView(makeSmallChip(fc.displayName) {
+            fontRow.addView(TvGlassUi.makeIconPill(this, fc.displayName, null, tokens, lowRam, highlighted = themeConfig.fontChoice == fc) {
                 updateThemeConfig { it.copy(fontChoice = fc) }
-                rebuildActiveSection()
+                rebuildAll()
             })
         }
-        content.addView(fontRow)
+        sectionContainer.addView(fontRow)
 
-        content.addView(makeLabel("Wallpaper & Background"))
+        addHeading("Wallpaper & Background")
         val wpRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         WallpaperStyle.entries.filter { it != WallpaperStyle.CUSTOM_IMAGE }.forEach { wp ->
-            wpRow.addView(makeSmallChip(wp.displayName) {
+            wpRow.addView(TvGlassUi.makeIconPill(this, wp.displayName, null, tokens, lowRam, highlighted = themeConfig.wallpaperStyle == wp) {
                 updateThemeConfig { it.copy(wallpaperStyle = wp) }
+                rebuildAll()
             })
         }
-        wpRow.addView(makeSmallChip("Pick Image") {
+        wpRow.addView(TvGlassUi.makeIconPill(this, "Pick Photo", TvIconKind.FILE_MANAGER, tokens, lowRam, highlighted = themeConfig.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE) {
             pickWallpaperLauncher.launch(arrayOf("image/*"))
         })
-        content.addView(wpRow)
+        sectionContainer.addView(wpRow)
 
-        content.addView(makeSlider("Background Dim Overlay (%)", 0, 85, (themeConfig.backgroundDimAlpha * 100).toInt()) { v ->
-            updateThemeConfig { it.copy(backgroundDimAlpha = v / 100f) }
-        })
-
-        card.addView(content)
-        sectionContainer.addView(card)
+        sectionContainer.addView(
+            TvGlassUi.makeSliderRow(
+                this,
+                "Background Scrim Dim",
+                0,
+                85,
+                (themeConfig.backgroundDimAlpha * 100).toInt(),
+                step = 5,
+                unitSuffix = "%",
+                tokens = tokens,
+                lowRam = lowRam
+            ) { v ->
+                updateThemeConfig { it.copy(backgroundDimAlpha = v / 100f) }
+            }
+        )
     }
 
     private fun buildLiquidGlassSection() {
-        val card = makeSectionCard("Liquid Glass Optical Controls")
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
+        addHeading("Rendering Engine Profile")
         val profRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         GlassProfileMode.entries.forEach { pm ->
-            profRow.addView(makeSmallChip(pm.displayName) {
+            profRow.addView(TvGlassUi.makeIconPill(this, pm.displayName, null, tokens, lowRam, highlighted = themeConfig.glass.profileMode == pm) {
                 updateThemeConfig { it.copy(glass = it.glass.copy(profileMode = pm)) }
-                rebuildActiveSection()
+                rebuildAll()
             })
         }
-        col.addView(profRow)
+        sectionContainer.addView(profRow)
 
-        col.addView(makeToggle("Adaptive Wallpaper Tint (Matches glass to wallpaper)", themeConfig.glass.adaptiveWallpaperTint) { v ->
-            updateThemeConfig { it.copy(glass = it.glass.copy(adaptiveWallpaperTint = v)) }
-        })
+        sectionContainer.addView(
+            TvGlassUi.makeToggleRow(
+                context = this,
+                title = "Adaptive Wallpaper Tint",
+                subtitle = "Extracts wallpaper colour into Liquid Glass highlights",
+                initialChecked = themeConfig.glass.adaptiveWallpaperTint,
+                tokens = tokens,
+                lowRam = lowRam,
+                iconKind = TvIconKind.STUDIO
+            ) { v ->
+                updateThemeConfig { it.copy(glass = it.glass.copy(adaptiveWallpaperTint = v)) }
+            }
+        )
 
+        addHeading("Optical Refraction & Highlights (D-pad ◀ / ▶)")
         val g = themeConfig.glass
-        col.addView(makeSlider("Transparency (%)", 10, 80, (g.transparency * 100).toInt()) { v ->
-            updateThemeConfig { it.copy(glass = it.glass.copy(transparency = v / 100f)) }
-        })
-        col.addView(makeSlider("Blur Radius (dp — Advanced GPU)", 0, 24, g.blurRadiusDp.toInt()) { v ->
-            updateThemeConfig { it.copy(glass = it.glass.copy(blurRadiusDp = v.toFloat())) }
-        })
-        col.addView(makeSlider("Refraction Intensity (%)", 0, 200, (g.refractionIntensity * 100).toInt()) { v ->
-            updateThemeConfig { it.copy(glass = it.glass.copy(refractionIntensity = v / 100f)) }
-        })
-        col.addView(makeSlider("Chromatic Dispersion (%)", 0, 200, (g.chromaticDispersion * 100).toInt()) { v ->
-            updateThemeConfig { it.copy(glass = it.glass.copy(chromaticDispersion = v / 100f)) }
-        })
-        col.addView(makeSlider("Edge Brightness (%)", 0, 150, (g.edgeBrightness * 100).toInt()) { v ->
-            updateThemeConfig { it.copy(glass = it.glass.copy(edgeBrightness = v / 100f)) }
-        })
-        col.addView(makeSlider("Reflection Intensity (%)", 0, 150, (g.reflectionIntensity * 100).toInt()) { v ->
-            updateThemeConfig { it.copy(glass = it.glass.copy(reflectionIntensity = v / 100f)) }
-        })
-        col.addView(makeSlider("Fresnel Focus Glow (%)", 0, 150, (g.fresnelIntensity * 100).toInt()) { v ->
-            updateThemeConfig { it.copy(glass = it.glass.copy(fresnelIntensity = v / 100f)) }
-        })
-        col.addView(makeSlider("Glass Thickness (%)", 60, 200, (g.glassThickness * 100).toInt()) { v ->
-            updateThemeConfig { it.copy(glass = it.glass.copy(glassThickness = v / 100f)) }
-        })
-        col.addView(makeSlider("Ambient Glow (%)", 0, 150, (g.ambientGlow * 100).toInt()) { v ->
-            updateThemeConfig { it.copy(glass = it.glass.copy(ambientGlow = v / 100f)) }
-        })
-        col.addView(makeSlider("Highlight Sweep Speed (%)", 0, 200, (g.highlightSpeed * 100).toInt()) { v ->
-            updateThemeConfig { it.copy(glass = it.glass.copy(highlightSpeed = v / 100f)) }
-        })
-        col.addView(makeSlider("Corner Illumination (%)", 0, 150, (g.cornerIllumination * 100).toInt()) { v ->
-            updateThemeConfig { it.copy(glass = it.glass.copy(cornerIllumination = v / 100f)) }
-        })
-
-        card.addView(col)
-        sectionContainer.addView(card)
+        val sliders = listOf(
+            Triple("Glass Transparency", 10 to 80, (g.transparency * 100).toInt()) to { v: Int ->
+                updateThemeConfig { it.copy(glass = it.glass.copy(transparency = v / 100f)) }
+            },
+            Triple("Advanced Blur Radius (dp)", 0 to 24, g.blurRadiusDp.toInt()) to { v: Int ->
+                updateThemeConfig { it.copy(glass = it.glass.copy(blurRadiusDp = v.toFloat())) }
+            },
+            Triple("Optical Refraction Intensity", 0 to 200, (g.refractionIntensity * 100).toInt()) to { v: Int ->
+                updateThemeConfig { it.copy(glass = it.glass.copy(refractionIntensity = v / 100f)) }
+            },
+            Triple("Chromatic Rim Dispersion", 0 to 200, (g.chromaticDispersion * 100).toInt()) to { v: Int ->
+                updateThemeConfig { it.copy(glass = it.glass.copy(chromaticDispersion = v / 100f)) }
+            },
+            Triple("Edge Brightness", 0 to 150, (g.edgeBrightness * 100).toInt()) to { v: Int ->
+                updateThemeConfig { it.copy(glass = it.glass.copy(edgeBrightness = v / 100f)) }
+            },
+            Triple("Specular Reflection", 0 to 150, (g.reflectionIntensity * 100).toInt()) to { v: Int ->
+                updateThemeConfig { it.copy(glass = it.glass.copy(reflectionIntensity = v / 100f)) }
+            },
+            Triple("Fresnel Focus Glow", 0 to 150, (g.fresnelIntensity * 100).toInt()) to { v: Int ->
+                updateThemeConfig { it.copy(glass = it.glass.copy(fresnelIntensity = v / 100f)) }
+            },
+            Triple("Glass Bevel Thickness", 60 to 200, (g.glassThickness * 100).toInt()) to { v: Int ->
+                updateThemeConfig { it.copy(glass = it.glass.copy(glassThickness = v / 100f)) }
+            },
+            Triple("Ambient Halo Glow", 0 to 150, (g.ambientGlow * 100).toInt()) to { v: Int ->
+                updateThemeConfig { it.copy(glass = it.glass.copy(ambientGlow = v / 100f)) }
+            },
+            Triple("Highlight Sweep Speed", 0 to 200, (g.highlightSpeed * 100).toInt()) to { v: Int ->
+                updateThemeConfig { it.copy(glass = it.glass.copy(highlightSpeed = v / 100f)) }
+            },
+            Triple("Corner Light Concentration", 0 to 150, (g.cornerIllumination * 100).toInt()) to { v: Int ->
+                updateThemeConfig { it.copy(glass = it.glass.copy(cornerIllumination = v / 100f)) }
+            }
+        )
+        sliders.forEach { (meta, onChange) ->
+            val (label, range, init) = meta
+            val suffix = if (label.contains("(dp)")) " dp" else "%"
+            val step = if (range.second >= 100) 10 else if (range.second >= 50) 5 else 2
+            sectionContainer.addView(
+                TvGlassUi.makeSliderRow(this, label, range.first, range.second, init, step, suffix, tokens, lowRam, onChange)
+            )
+        }
     }
 
     private fun buildHomeScreenSection() {
-        val card = makeSectionCard("Home Screen Layout & Dashboard Sections")
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
+        addHeading("Home Layout Experience")
         HomeLayoutMode.entries.forEach { lm ->
-            val sel = prefs.getLayoutMode() == lm
-            col.addView(makeChoiceButton("${if (sel) "● " else ""}${lm.displayName}", sel) {
-                prefs.setLayoutMode(lm)
-                rebuildActiveSection()
-            })
+            sectionContainer.addView(
+                TvGlassUi.makeActionRowCard(
+                    context = this,
+                    title = lm.displayName,
+                    iconKind = TvIconKind.APPS_GRID,
+                    selected = prefs.getLayoutMode() == lm,
+                    tokens = tokens,
+                    lowRam = lowRam
+                ) {
+                    prefs.setLayoutMode(lm)
+                    rebuildActiveSection()
+                }
+            )
         }
 
-        col.addView(makeSlider("Grid Columns", 3, 8, prefs.getGridColumns()) { cols ->
-            prefs.setGridColumns(cols)
-        })
+        sectionContainer.addView(
+            TvGlassUi.makeSliderRow(
+                this,
+                "Widescreen Grid Columns",
+                3,
+                6,
+                prefs.getGridColumns(),
+                step = 1,
+                unitSuffix = " cols",
+                tokens = tokens,
+                lowRam = lowRam
+            ) { cols ->
+                prefs.setGridColumns(cols)
+            }
+        )
 
-        col.addView(makeLabel("Icon Sizing"))
+        addHeading("TV Card Size")
         val sizeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         IconSizeMode.entries.forEach { sz ->
-            sizeRow.addView(makeSmallChip(sz.displayName) {
+            sizeRow.addView(TvGlassUi.makeIconPill(this, sz.displayName, null, tokens, lowRam, highlighted = prefs.getIconSizeMode() == sz) {
                 prefs.setIconSizeMode(sz)
                 rebuildActiveSection()
             })
         }
-        col.addView(sizeRow)
+        sectionContainer.addView(sizeRow)
 
-        col.addView(makeToggle("Show Clock & Date Header", prefs.showClockSection()) { prefs.setShowClockSection(it) })
-        col.addView(makeToggle("Show Network & Live RAM Pill", prefs.showStatusMetrics()) { prefs.setShowStatusMetrics(it) })
-        col.addView(makeToggle("Show Optional Weather Widget", prefs.showWeatherSection()) { prefs.setShowWeatherSection(it) })
-        col.addView(makeToggle("Show Recently Used Apps Row", prefs.showRecentRow()) { prefs.setShowRecentRow(it) })
-        col.addView(makeToggle("Show Pinned Favorites Dock", prefs.showDockSection()) { prefs.setShowDockSection(it) })
-
-        card.addView(col)
-        sectionContainer.addView(card)
+        addHeading("Dashboard Elements")
+        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Clock & Date", "Display large light TV clock", prefs.showClockSection(), tokens, lowRam, TvIconKind.SCREENSAVER) { prefs.setShowClockSection(it) })
+        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Network & RAM Status", "Real-time connection & free RAM readout", prefs.showStatusMetrics(), tokens, lowRam, TvIconKind.DEVICE) { prefs.setShowStatusMetrics(it) })
+        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Optional Weather", "Fetch current weather when online", prefs.showWeatherSection(), tokens, lowRam, TvIconKind.DISPLAY) { prefs.setShowWeatherSection(it) })
+        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Recently Opened Shelf", "Horizontal recent apps row", prefs.showRecentRow(), tokens, lowRam, TvIconKind.APPS_GRID) { prefs.setShowRecentRow(it) })
+        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Pinned Favourites Dock", "Keep favourite apps anchored at top", prefs.showDockSection(), tokens, lowRam, TvIconKind.STAR) { prefs.setShowDockSection(it) })
     }
 
     private fun buildNavigationSection() {
-        val card = makeSectionCard("Focus Navigation, Animation & Remote Input")
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-        col.addView(makeSlider("Focus Border Width (x0.5 dp)", 2, 9, (themeConfig.focusBorderWidthDp * 2f).toInt()) { v ->
-            updateThemeConfig { it.copy(focusBorderWidthDp = v * 0.5f) }
-        })
-        col.addView(makeSlider("Animation Speed (%)", 0, 200, (themeConfig.animationSpeed * 100).toInt()) { v ->
-            updateThemeConfig { it.copy(animationSpeed = v / 100f) }
-        })
-        col.addView(makeChoiceButton("Open Remote, Air Mouse & CARO Input Settings →", true) {
-            startActivity(Intent(this, InputSettingsActivity::class.java))
-        })
-
-        card.addView(col)
-        sectionContainer.addView(card)
+        addHeading("D-Pad Focus & Transitions")
+        sectionContainer.addView(
+            TvGlassUi.makeSliderRow(
+                this,
+                "Focus Rim Thickness",
+                1,
+                5,
+                themeConfig.focusBorderWidthDp.toInt(),
+                step = 1,
+                unitSuffix = " dp",
+                tokens = tokens,
+                lowRam = lowRam
+            ) { v ->
+                updateThemeConfig { it.copy(focusBorderWidthDp = v.toFloat()) }
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeSliderRow(
+                this,
+                "Transition Animation Speed",
+                0,
+                200,
+                (themeConfig.animationSpeed * 100).toInt(),
+                step = 20,
+                unitSuffix = "%",
+                tokens = tokens,
+                lowRam = lowRam
+            ) { v ->
+                updateThemeConfig { it.copy(animationSpeed = v / 100f) }
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(
+                context = this,
+                title = "Open Remote, Air Mouse & CARO Input Settings",
+                subtitle = "Prism pointer, speed, test area & UDP bridge",
+                iconKind = TvIconKind.REMOTE,
+                selected = false,
+                tokens = tokens,
+                lowRam = lowRam
+            ) {
+                startActivity(Intent(this, InputSettingsActivity::class.java))
+            }
+        )
     }
 
     private fun buildPerformanceBackupSection() {
-        val card = makeSectionCard("Low RAM Mode, Security PIN & Backup / Restore")
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-        col.addView(makeLabel("Low RAM Optimization Mode"))
+        addHeading("1 GB RAM & Updates")
         val ramRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         LowRamPreference.entries.forEach { p ->
-            ramRow.addView(makeSmallChip(p.displayName) {
+            ramRow.addView(TvGlassUi.makeIconPill(this, p.displayName, null, tokens, lowRam, highlighted = prefs.getLowRamPreference() == p) {
                 prefs.setLowRamPreference(p)
                 applyThemeLive()
-                rebuildActiveSection()
+                rebuildAll()
             })
         }
-        col.addView(ramRow)
+        sectionContainer.addView(ramRow)
 
-        col.addView(makeLabel("Screensaver / Ambient Mode Idle Delay"))
+        sectionContainer.addView(
+            TvGlassUi.makeToggleRow(
+                context = this,
+                title = "Check for Shibma Updates Automatically",
+                subtitle = "Checks GitHub Releases cleanly on launcher start",
+                initialChecked = prefs.isAutoUpdateCheckEnabled(),
+                tokens = tokens,
+                lowRam = lowRam,
+                iconKind = TvIconKind.UPDATE
+            ) { v ->
+                prefs.setAutoUpdateCheckEnabled(v)
+            }
+        )
+
+        addHeading("Ambient Screensaver Idle Timer")
         val ssRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val currentMins = prefs.getScreensaverDelayMinutes()
         listOf(0 to "Off", 1 to "1 min", 3 to "3 min", 5 to "5 min", 10 to "10 min").forEach { (mins, lbl) ->
-            ssRow.addView(makeSmallChip(lbl) {
+            ssRow.addView(TvGlassUi.makeIconPill(this, lbl, null, tokens, lowRam, highlighted = currentMins == mins) {
                 prefs.setScreensaverDelayMinutes(mins)
-                Toast.makeText(this, "Screensaver delay: $lbl", Toast.LENGTH_SHORT).show()
+                rebuildActiveSection()
             })
         }
-        col.addView(ssRow)
+        sectionContainer.addView(ssRow)
 
-        col.addView(makeToggle("Check for Shibma Updates Automatically", prefs.isAutoUpdateCheckEnabled()) { v ->
-            prefs.setAutoUpdateCheckEnabled(v)
-        })
-
-        col.addView(makeChoiceButton(
-            title = if (prefs.hasPinLock()) "Parental / App Lock PIN is ACTIVE (Tap to Change or Clear)" else "Set 4-Digit Security PIN Lock",
-            highlight = prefs.hasPinLock()
-        ) {
-            showPinSetupDialog()
-        })
-
-        val ioRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        ioRow1.addView(makeSmallChip("Export Theme JSON") {
-            pendingBackupMode = "THEME_ONLY"
-            exportJsonLauncher.launch("shibma-theme.json")
-        })
-        ioRow1.addView(makeSmallChip("Import Theme JSON") {
-            pendingBackupMode = "THEME_ONLY"
-            importJsonLauncher.launch(arrayOf("application/json", "text/*"))
-        })
-        col.addView(ioRow1)
-
-        val ioRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        ioRow2.addView(makeSmallChip("Export Full Backup") {
-            pendingBackupMode = "BACKUP_FULL"
-            exportJsonLauncher.launch("shibma-launcher-backup.json")
-        })
-        ioRow2.addView(makeSmallChip("Import Full Backup") {
-            pendingBackupMode = "BACKUP_FULL"
-            importJsonLauncher.launch(arrayOf("application/json", "text/*"))
-        })
-        ioRow2.addView(makeSmallChip("Reset All") {
-            AlertDialog.Builder(this)
-                .setTitle("Reset Shibma Settings?")
-                .setMessage("Restores default theme, glass settings, and layout without touching stock apps or launcher.")
-                .setPositiveButton("Reset") { _, _ ->
-                    prefs.resetAll()
-                    themeConfig = prefs.getThemeConfig()
-                    applyThemeLive()
-                    rebuildActiveSection()
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        })
-        col.addView(ioRow2)
-
-        card.addView(col)
-        sectionContainer.addView(card)
-    }
-
-    private fun showCustomHexColorDialog() {
-        val et = EditText(this).apply {
-            hint = "#38BDF8"
-            setText(String.format("#%06X", (tokens.accentColor and 0xFFFFFF)))
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Custom Accent Hex Colour")
-            .setView(et)
-            .setPositiveButton("Apply") { _, _ ->
-                runCatching {
-                    val parsed = Color.parseColor(et.text.toString().trim())
-                    updateThemeConfig { it.copy(customAccentColor = parsed) }
-                    rebuildActiveSection()
-                }.onFailure {
-                    Toast.makeText(this, "Enter hex like #38BDF8", Toast.LENGTH_SHORT).show()
-                }
+        addHeading("Security, Theme JSON & Backup")
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(
+                context = this,
+                title = if (prefs.hasPinLock()) "Parental / App Lock PIN Active (Edit or Clear)" else "Set 4-Digit Security PIN Lock",
+                subtitle = "Protects locked apps & Theme Studio",
+                iconKind = TvIconKind.LOCK,
+                selected = prefs.hasPinLock(),
+                tokens = tokens,
+                lowRam = lowRam
+            ) {
+                showPinDialog()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(this, "Export Theme JSON", "Shareable visual theme pack", TvIconKind.STUDIO, false, tokens, lowRam) {
+                pendingBackupMode = "THEME_ONLY"
+                exportJsonLauncher.launch("shibma-theme.json")
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(this, "Import Theme JSON", "Load custom or community theme file", TvIconKind.STUDIO, false, tokens, lowRam) {
+                pendingBackupMode = "THEME_ONLY"
+                importJsonLauncher.launch(arrayOf("application/json", "text/*"))
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(this, "Export Full Launcher Backup", "Settings, pinned dock, categories & labels", TvIconKind.FILE_MANAGER, false, tokens, lowRam) {
+                pendingBackupMode = "BACKUP_FULL"
+                exportJsonLauncher.launch("shibma-launcher-backup.json")
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(this, "Import Full Launcher Backup", "Restore settings across devices", TvIconKind.FILE_MANAGER, false, tokens, lowRam) {
+                pendingBackupMode = "BACKUP_FULL"
+                importJsonLauncher.launch(arrayOf("application/json", "text/*"))
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(this, "Reset Shibma Settings", "Restores defaults without touching stock TV apps", TvIconKind.STOCK_HOME, false, tokens.copy(accentColor = 0xFFF43F5E.toInt()), lowRam) {
+                prefs.resetAll()
+                themeConfig = prefs.getThemeConfig()
+                applyThemeLive()
+                rebuildAll()
+                Toast.makeText(this, "Shibma defaults restored", Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 
-    private fun showPinSetupDialog() {
-        val et = EditText(this).apply {
-            hint = "4+ digits (leave blank to clear PIN)"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+    private fun showCustomHexDialog() {
+        drawerHost.showTextPrompt(
+            title = "Custom Accent Hex Colour",
+            message = "Enter 6 or 8 digit hex colour",
+            initialText = String.format("#%06X", (tokens.accentColor and 0xFFFFFF)),
+            hint = "#38BDF8",
+            tokens = tokens,
+            lowRam = lowRam
+        ) { raw ->
+            runCatching {
+                val parsed = Color.parseColor(raw.trim())
+                updateThemeConfig { it.copy(customAccentColor = parsed) }
+                rebuildAll()
+            }.onFailure {
+                Toast.makeText(this, "Use valid hex format like #38BDF8", Toast.LENGTH_SHORT).show()
+            }
         }
-        AlertDialog.Builder(this)
-            .setTitle("Security PIN Lock")
-            .setView(et)
-            .setPositiveButton("Save PIN") { _, _ ->
-                val raw = et.text.toString().trim()
-                if (raw.isEmpty()) {
-                    prefs.setPin(null)
-                    Toast.makeText(this, "PIN cleared", Toast.LENGTH_SHORT).show()
-                } else {
-                    prefs.setPin(raw)
-                    Toast.makeText(this, "PIN saved", Toast.LENGTH_SHORT).show()
-                }
+    }
+
+    private fun showPinDialog() {
+        drawerHost.showTextPrompt(
+            title = "Security PIN Lock",
+            message = "Enter 4+ digits (or Clear PIN)",
+            initialText = "",
+            hint = "Enter numeric PIN",
+            isPassword = true,
+            tokens = tokens,
+            lowRam = lowRam,
+            positiveLabel = "Save PIN",
+            neutralLabel = if (prefs.hasPinLock()) "Clear PIN" else null,
+            onNeutral = {
+                prefs.setPin(null)
                 rebuildActiveSection()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun makeSectionCard(title: String): LiquidGlassCardView {
-        val d = resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * d).toInt()
-        val card = LiquidGlassCardView(this).apply {
-            setCornerRadiusDp(18f)
-            applyTheme(tokens, lowRam)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
-            setPadding(dp(18), dp(14), dp(18), dp(16))
-        }
-        return card
-    }
-
-    private fun makeLabel(text: String): TextView {
-        val d = resources.displayMetrics.density
-        return TextView(this).apply {
-            this.text = text
-            textSize = 13.5f
-            typeface = tokens.fontTypeface
-            setTextColor(tokens.accentColor)
-            setPadding(0, (10 * d).toInt(), 0, (4 * d).toInt())
-        }
-    }
-
-    private fun makeChoiceButton(title: String, highlight: Boolean, onClick: () -> Unit): LiquidGlassCardView {
-        val d = resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * d).toInt()
-        return LiquidGlassCardView(this).apply {
-            isFocusable = true
-            isClickable = true
-            setCornerRadiusDp(12f)
-            applyTheme(tokens, lowRam)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(6) }
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            setOnClickListener { onClick() }
-            addView(TextView(context).apply {
-                text = title
-                textSize = 13f
-                typeface = tokens.fontTypeface
-                setTextColor(if (highlight) tokens.accentColor else tokens.primaryTextColor)
-            })
-        }
-    }
-
-    private fun makeSmallChip(label: String, onClick: () -> Unit): LiquidGlassCardView {
-        val d = resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * d).toInt()
-        return LiquidGlassCardView(this).apply {
-            isFocusable = true
-            isClickable = true
-            setCornerRadiusDp(10f)
-            applyTheme(tokens, lowRam)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(6)
-                bottomMargin = dp(6)
+        ) { raw ->
+            val p = raw.trim()
+            if (p.isNotEmpty()) {
+                prefs.setPin(p)
+                Toast.makeText(this, "PIN saved", Toast.LENGTH_SHORT).show()
+                rebuildActiveSection()
             }
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setOnClickListener { onClick() }
-            addView(TextView(context).apply {
-                text = label
-                textSize = 11.5f
-                gravity = Gravity.CENTER
-                setTextColor(tokens.primaryTextColor)
-            })
         }
     }
 
-    private fun makeToggle(title: String, checked: Boolean, onChange: (Boolean) -> Unit): Switch {
-        return Switch(this).apply {
+    private fun addHeading(title: String) {
+        val d = resources.displayMetrics.density
+        sectionContainer.addView(TextView(this).apply {
             text = title
-            isChecked = checked
-            setTextColor(tokens.primaryTextColor)
-            textSize = 13.5f
-            setPadding(0, 10, 0, 10)
-            setOnCheckedChangeListener { _, v -> onChange(v) }
-        }
-    }
-
-    private fun makeSlider(label: String, min: Int, max: Int, current: Int, onChange: (Int) -> Unit): View {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val tv = TextView(this).apply {
-            text = "$label: $current"
-            textSize = 12.5f
-            setTextColor(tokens.primaryTextColor)
-        }
-        val sb = SeekBar(this).apply {
-            this.max = (max - min).coerceAtLeast(1)
-            progress = (current - min).coerceIn(0, this.max)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
-                    val v = min + p
-                    tv.text = "$label: $v"
-                    if (fromUser) onChange(v)
-                }
-                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-            })
-        }
-        box.addView(tv)
-        box.addView(sb)
-        return box
+            textSize = 14.5f
+            typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
+            setTextColor(tokens.accentColor)
+            setPadding((4 * d).toInt(), (12 * d).toInt(), 0, (6 * d).toInt())
+        })
     }
 }

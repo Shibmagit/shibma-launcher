@@ -1,6 +1,7 @@
 package com.shibma.launcher.feature.devicentre
 
 import android.content.Intent
+import android.graphics.Typeface
 import android.os.Bundle
 import android.provider.Settings
 import android.view.ViewGroup
@@ -14,6 +15,8 @@ import com.shibma.launcher.core.design.LiquidGlassBackdropView
 import com.shibma.launcher.core.design.LiquidGlassCardView
 import com.shibma.launcher.core.design.ThemeEngine
 import com.shibma.launcher.core.design.ThemeTokens
+import com.shibma.launcher.core.design.TvGlassUi
+import com.shibma.launcher.core.design.TvIconKind
 import com.shibma.launcher.core.system.AppDiscoveryRepository
 import com.shibma.launcher.core.system.DeviceInfoProvider
 import com.shibma.launcher.core.system.LowRamMonitor
@@ -27,14 +30,15 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Shibma Device Centre:
- * - Unprivileged hardware, RAM, internal + USB storage, network, ADB & input diagnostics
- * - Stock Launcher & Live TV safe recovery actions
- * - Launchers for Built-In File Manager, Phone Companion (QR) & Remote Settings
+ * Shibma Device Centre (Two-Pane Glass Telemetry + OEM Recovery & Tools):
+ * - Live hardware, RAM, USB storage, IPv4, ADB flag, input devices & release cert info
+ * - Direct launchers for Stock OEM Launcher, Home Chooser, Live TV, File Manager, Phone Companion & Updates
  */
 class DeviceCentreActivity : AppCompatActivity() {
 
     private val diagExecutor = Executors.newSingleThreadExecutor()
+    private lateinit var tokens: ThemeTokens
+    private var lowRam = false
     private lateinit var infoView: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,95 +46,102 @@ class DeviceCentreActivity : AppCompatActivity() {
 
         val prefs = ShibmaPrefs(this)
         val snap = LowRamMonitor.readSnapshot(this)
-        val lowRam = prefs.resolveLowRamActive(snap.lowRamRecommended)
-        val tokens = ThemeEngine.resolve(prefs.getThemeConfig(), lowRamMode = lowRam)
+        lowRam = prefs.resolveLowRamActive(snap.lowRamRecommended)
+        tokens = ThemeEngine.resolve(prefs.getThemeConfig(), lowRamMode = lowRam)
         val d = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * d).toInt()
 
         val rootFrame = FrameLayout(this)
-        val backdrop = LiquidGlassBackdropView(this).apply { applyTheme(tokens, lowRamMode = lowRam) }
-        rootFrame.addView(backdrop)
+        rootFrame.addView(LiquidGlassBackdropView(this).apply { applyTheme(tokens, lowRamMode = lowRam) })
 
-        val scroll = ScrollView(this)
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(26), dp(22), dp(26), dp(24))
+        val mainSplit = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(26), dp(22), dp(26), dp(20))
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
-        content.addView(TextView(this).apply {
+        // Left Pane: Hardware & Signing Telemetry Card
+        val leftCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.15f).apply {
+                marginEnd = dp(18)
+            }
+        }
+        leftCol.addView(TextView(this).apply {
             text = "Shibma Device Centre"
-            textSize = 23f
-            typeface = tokens.fontTypeface
+            textSize = 24f
+            typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
             setTextColor(tokens.primaryTextColor)
         })
-        content.addView(TextView(this).apply {
-            text = "Hardware telemetry, utilities & OEM stock launcher protection (unprivileged Android APIs)"
+        leftCol.addView(TextView(this).apply {
+            text = "Hardware telemetry & unprivileged diagnostics"
             textSize = 12.5f
             setTextColor(tokens.secondaryTextColor)
-            setPadding(0, dp(3), 0, dp(14))
+            setPadding(0, dp(2), 0, dp(12))
         })
 
+        val infoScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val infoCard = LiquidGlassCardView(this).apply {
+            setCornerRadiusDp(20f)
+            applyTheme(tokens, lowRamMode = lowRam)
+            setAlwaysHighlightGlass(true)
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+        }
         infoView = TextView(this).apply {
             textSize = 13f
             setLineSpacing(dp(4).toFloat(), 1.0f)
             setTextColor(tokens.primaryTextColor)
         }
-        val infoCard = LiquidGlassCardView(this).apply {
-            applyTheme(tokens, lowRamMode = lowRam)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(14) }
-            setPadding(dp(18), dp(14), dp(18), dp(14))
-            addView(infoView)
-        }
-        content.addView(infoCard)
+        infoCard.addView(infoView)
+        infoScroll.addView(infoCard)
+        leftCol.addView(infoScroll)
+        mainSplit.addView(leftCol)
 
-        // Row 1: Stock Recovery & Live TV
-        val row1 = makeRow(dp(10))
-        row1.addView(buildActionCard(tokens, lowRam, "Open Stock Launcher", dp(8)) {
-            if (!StockLauncherGuard.launchOriginalLauncher(this)) {
-                Toast.makeText(this, "No alternate stock launcher found", Toast.LENGTH_SHORT).show()
-            }
+        // Right Pane: Quick Utilities & OEM Recovery Actions
+        val rightScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f)
+        }
+        val actionsCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Check Shibma Updates", "Query GitHub Releases & verify signature", TvIconKind.UPDATE, true, tokens, lowRam) {
+            LauncherUpdateFlow.checkAndPrompt(this, manual = true)
         })
-        row1.addView(buildActionCard(tokens, lowRam, "Default Home App", dp(8)) {
-            StockLauncherGuard.openSystemHomeChooser(this)
+        actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Open Built-in File Manager", "Browse Internal & USB drives, set wallpapers & APKs", TvIconKind.FILE_MANAGER, false, tokens, lowRam) {
+            startActivity(Intent(this, FileManagerActivity::class.java))
         })
-        row1.addView(buildActionCard(tokens, lowRam, "Open Live TV", dp(8)) {
+        actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Phone Companion (QR Transfer)", "Send APKs, wallpapers & backups over Wi-Fi", TvIconKind.PHONE_QR, false, tokens, lowRam) {
+            startActivity(Intent(this, PhoneCompanionActivity::class.java))
+        })
+        actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Remote & Air Mouse Settings", "Prism cursor, HID devices & CARO UDP bridge", TvIconKind.REMOTE, false, tokens, lowRam) {
+            startActivity(Intent(this, InputSettingsActivity::class.java))
+        })
+        actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Run Network & DNS Test", "Measures DNS lookup reachability", TvIconKind.WIFI, false, tokens, lowRam) {
+            runNetworkDiagnostics()
+        })
+        actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Open Live TV", "Launch vendor TV package", TvIconKind.LIVE_TV, false, tokens, lowRam) {
             val tv = AppDiscoveryRepository(this).findLiveTvIntent()
             if (tv != null) startActivity(tv)
             else Toast.makeText(this, "Use Stock Launcher if vendor Live TV is embedded", Toast.LENGTH_SHORT).show()
         })
-        row1.addView(buildActionCard(tokens, lowRam, "System Settings", 0) {
+        actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Open Stock OEM Launcher", "Preserved intact — switch anytime", TvIconKind.STOCK_HOME, false, tokens, lowRam) {
+            if (!StockLauncherGuard.launchOriginalLauncher(this)) {
+                Toast.makeText(this, "No alternate stock launcher found", Toast.LENGTH_SHORT).show()
+            }
+        })
+        actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Default Home App Chooser", "Restore stock launcher as Android Home", TvIconKind.STOCK_HOME, false, tokens, lowRam) {
+            StockLauncherGuard.openSystemHomeChooser(this)
+        })
+        actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Android System Settings", "Open OS Display, Sound, Network & Developer prefs", TvIconKind.QUICK_SETTINGS, false, tokens, lowRam) {
             runCatching { startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         })
-        content.addView(row1)
 
-        // Row 2: Utilities & Diagnostics
-        val row2 = makeRow(dp(10))
-        row2.addView(buildActionCard(tokens, lowRam, "Built-in File Manager", dp(8)) {
-            startActivity(Intent(this, FileManagerActivity::class.java))
-        })
-        row2.addView(buildActionCard(tokens, lowRam, "Phone Companion (QR)", dp(8)) {
-            startActivity(Intent(this, PhoneCompanionActivity::class.java))
-        })
-        row2.addView(buildActionCard(tokens, lowRam, "Remote & Air Mouse", dp(8)) {
-            startActivity(Intent(this, InputSettingsActivity::class.java))
-        })
-        row2.addView(buildActionCard(tokens, lowRam, "Run Net Diagnostics", 0) {
-            runNetworkDiagnostics()
-        })
-        content.addView(row2)
-
-        // Row 3: Self-Updater
-        val row3 = makeRow(0)
-        row3.addView(buildActionCard(tokens, lowRam, "Check for Shibma Launcher Updates (GitHub Releases)", 0) {
-            LauncherUpdateFlow.checkAndPrompt(this, manual = true)
-        })
-        content.addView(row3)
-
-        scroll.addView(content)
-        rootFrame.addView(scroll)
+        rightScroll.addView(actionsCol)
+        mainSplit.addView(rightScroll)
+        rootFrame.addView(mainSplit)
         setContentView(rootFrame)
 
         populateTelemetry()
@@ -145,78 +156,38 @@ class DeviceCentreActivity : AppCompatActivity() {
         val telemetry = DeviceInfoProvider.collect(this)
         val snap = LowRamMonitor.readSnapshot(this)
         val otherHomes = StockLauncherGuard.findOtherHomeLaunchers(this)
-        val usbSummary = if (telemetry.externalVolumes.isEmpty()) {
-            "None mounted"
-        } else {
-            telemetry.externalVolumes.joinToString {
-                String.format(Locale.US, "%s (%.1f/%.1f GB free)", it.label, it.freeGb, it.totalGb)
-            }
-        }
+        val usbSummary = if (telemetry.externalVolumes.isEmpty()) "None mounted"
+        else telemetry.externalVolumes.joinToString { String.format(Locale.US, "%s (%.1f/%.1f GB)", it.label, it.freeGb, it.totalGb) }
+
+        val appVer = SelfUpdateChecker.getInstalledVersionName(this)
+        val certFp = SelfUpdateChecker.installedSigningCertSha256(this)?.take(24) ?: "?"
 
         infoView.text = StringBuilder().apply {
             appendLine("Device: ${telemetry.manufacturer} ${telemetry.model} (board: ${telemetry.board})")
-            appendLine("OS & Firmware: Android ${telemetry.androidVersion} (API ${telemetry.sdkInt}) • ${telemetry.firmwareFingerprint}")
+            appendLine("Android: ${telemetry.androidVersion} (API ${telemetry.sdkInt}) • ${telemetry.firmwareFingerprint}")
             appendLine("CPU: ${telemetry.cpuCores} cores • ABIs: ${telemetry.cpuAbis}")
             appendLine("Display: ${telemetry.resolutionText} @ ${telemetry.refreshRateHz} Hz")
-            appendLine("Memory (RAM): ${telemetry.availableRamMb} MB free / ${telemetry.totalRamMb} MB total (Heap ${snap.appHeapUsedMb}/${snap.appHeapMaxMb} MB)")
-            appendLine("Low RAM Protection: ${if (snap.lowRamRecommended) "Recommended / Active" else "Standard Mode"}")
+            appendLine("RAM: ${telemetry.availableRamMb} MB free / ${telemetry.totalRamMb} MB total (Heap ${snap.appHeapUsedMb}/${snap.appHeapMaxMb} MB)")
+            appendLine("Low RAM Protection: ${if (snap.lowRamRecommended) "Recommended / Active" else "Standard"}")
             appendLine(String.format(Locale.US, "Internal Storage: %.2f GB free / %.2f GB total", telemetry.storageFreeGb, telemetry.storageTotalGb))
-            appendLine("External / USB Volumes: $usbSummary")
-            appendLine("Network: ${telemetry.networkSummary} • Local IP: ${telemetry.localIpAddress} • Uptime: ${telemetry.uptimeMinutes} min")
-            appendLine("ADB Debugging Setting: ${if (telemetry.adbDebuggingEnabled) "ON" else "OFF"} (Standard read)")
-            val appVer = SelfUpdateChecker.getInstalledVersionName(this@DeviceCentreActivity)
-            val certFp = SelfUpdateChecker.installedSigningCertSha256(this@DeviceCentreActivity)?.take(20) ?: "?"
-            appendLine("Shibma Build: v$appVer • Signing Cert SHA-256: $certFp…")
-            appendLine("OEM / Alternate Home Apps: ${otherHomes.joinToString { "${it.label} (${it.packageName})" }.ifBlank { "None" }}")
-            appendLine("Input Devices: ${telemetry.inputDevices.joinToString(", ").ifBlank { "Virtual / Default" }}")
+            appendLine("USB Volumes: $usbSummary")
+            appendLine("Network: ${telemetry.networkSummary} • IP: ${telemetry.localIpAddress} • Up ${telemetry.uptimeMinutes}m")
+            appendLine("ADB Debugging: ${if (telemetry.adbDebuggingEnabled) "ON" else "OFF"} (Standard read)")
+            appendLine("Shibma Build: v$appVer • Cert SHA-256: $certFp…")
+            appendLine("OEM Launchers: ${otherHomes.joinToString { it.packageName }.ifBlank { "None" }}")
+            appendLine("Inputs: ${telemetry.inputDevices.joinToString(", ").ifBlank { "TV Remote" }}")
             if (netDiagNote != null) append("\nDiagnostics: $netDiagNote")
         }.toString()
     }
 
     private fun runNetworkDiagnostics() {
-        Toast.makeText(this, "Testing DNS & Internet connectivity…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Testing DNS & reachability…", Toast.LENGTH_SHORT).show()
         diagExecutor.execute {
             val start = System.currentTimeMillis()
             val ok = runCatching { InetAddress.getByName("github.com").hostAddress }.getOrNull()
             val ms = System.currentTimeMillis() - start
-            val note = if (ok != null) "DNS resolved github.com -> $ok in ${ms}ms" else "DNS check offline / unreachable"
+            val note = if (ok != null) "DNS resolved github.com -> $ok (${ms}ms)" else "Offline or DNS unreachable"
             runOnUiThread { populateTelemetry(note) }
-        }
-    }
-
-    private fun makeRow(bottomPx: Int): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = bottomPx }
-    }
-
-    private fun buildActionCard(
-        tokens: ThemeTokens,
-        lowRam: Boolean,
-        label: String,
-        marginEndPx: Int,
-        onClick: () -> Unit
-    ): LiquidGlassCardView {
-        val d = resources.displayMetrics.density
-        return LiquidGlassCardView(this).apply {
-            isFocusable = true
-            isClickable = true
-            setCornerRadiusDp(12f)
-            applyTheme(tokens, lowRam)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = marginEndPx
-            }
-            val p = (12 * d).toInt()
-            setPadding(p, p, p, p)
-            setOnClickListener { onClick() }
-            addView(TextView(context).apply {
-                text = label
-                textSize = 12.5f
-                typeface = tokens.fontTypeface
-                setTextColor(tokens.accentColor)
-            })
         }
     }
 }

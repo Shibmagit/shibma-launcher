@@ -2,38 +2,37 @@ package com.shibma.launcher.feature.store
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
-import android.view.View
+import android.view.KeyEvent
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.shibma.launcher.core.design.DrawerActionItem
+import com.shibma.launcher.core.design.GlassSideDrawerHost
 import com.shibma.launcher.core.design.LiquidGlassBackdropView
-import com.shibma.launcher.core.design.LiquidGlassCardView
 import com.shibma.launcher.core.design.ThemeEngine
 import com.shibma.launcher.core.design.ThemeTokens
+import com.shibma.launcher.core.design.TvGlassUi
+import com.shibma.launcher.core.design.TvIconKind
 import com.shibma.launcher.core.system.LowRamMonitor
 import com.shibma.launcher.core.system.SelfUpdateChecker
 import com.shibma.launcher.core.system.ShibmaPrefs
-import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Shibma Store:
- * - Modular TV-filtered catalogue + search + categories + trusted JSON repos
- * - Installed version & update checks + ABI/SDK compatibility filters
- * - Real download manager + SHA-256/signature/permissions verification dialog
- * - Local & USB flash drive APK scanner + explicit user-approved installer
+ * Shibma Store — TV-native Glass Marketplace UI:
+ * - Crisp icon-pill category bar, Search overlay, Trusted JSON repos, USB/Local APK verification
+ * - Live GitHub Release version sync + SHA-256 & cert inspection before explicit install approval
  */
 class ShibmaStoreActivity : AppCompatActivity() {
 
@@ -46,8 +45,11 @@ class ShibmaStoreActivity : AppCompatActivity() {
     private var selectedCategory = StoreCategory.ALL
     private var searchQuery = ""
 
-    private lateinit var listContainer: LinearLayout
+    private lateinit var mainCol: LinearLayout
     private lateinit var statusView: TextView
+    private lateinit var catRow: LinearLayout
+    private lateinit var listContainer: LinearLayout
+    private lateinit var drawerHost: GlassSideDrawerHost
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,69 +62,85 @@ class ShibmaStoreActivity : AppCompatActivity() {
         fun dp(v: Int): Int = (v * d).toInt()
 
         val rootFrame = FrameLayout(this)
-        val backdrop = LiquidGlassBackdropView(this).apply { applyTheme(tokens, lowRamMode = lowRam) }
-        rootFrame.addView(backdrop)
+        rootFrame.addView(LiquidGlassBackdropView(this).apply { applyTheme(tokens, lowRamMode = lowRam) })
 
-        val scroll = ScrollView(this)
-        val mainCol = LinearLayout(this).apply {
+        mainCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(26), dp(20), dp(26), dp(26))
+            setPadding(dp(26), dp(20), dp(26), dp(20))
         }
 
-        mainCol.addView(TextView(this).apply {
+        val topHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            }
+        }
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        titleCol.addView(TextView(this).apply {
             text = "Shibma Store"
-            textSize = 23f
-            typeface = tokens.fontTypeface
+            textSize = 24f
+            typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
             setTextColor(tokens.primaryTextColor)
         })
         statusView = TextView(this).apply {
-            text = "Curated Open-Source TV Apps • ABI: ${Build.SUPPORTED_ABIS.firstOrNull() ?: "?"} • API ${Build.VERSION.SDK_INT}"
-            textSize = 12.5f
+            text = "Open-source TV catalogue · ABI ${Build.SUPPORTED_ABIS.firstOrNull() ?: "?"} · API ${Build.VERSION.SDK_INT}"
+            textSize = 12f
             setTextColor(tokens.secondaryTextColor)
-            setPadding(0, dp(2), 0, dp(12))
         }
-        mainCol.addView(statusView)
+        titleCol.addView(statusView)
+        topHeader.addView(titleCol)
 
-        // Action Bar: Search + Add Repo + Scan USB/Local APKs + Clear Downloaded Cache
-        val toolsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
-        }
-        val searchBox = EditText(this).apply {
-            hint = "Search Shibma Store..."
-            setHintTextColor(tokens.secondaryTextColor)
-            setTextColor(tokens.primaryTextColor)
-            textSize = 13.5f
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f).apply {
-                marginEnd = dp(8)
-            }
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-                override fun afterTextChanged(s: Editable?) {
-                    searchQuery = s?.toString()?.trim().orEmpty()
-                    renderCatalogue()
-                }
-            })
-        }
-        toolsRow.addView(searchBox)
-        toolsRow.addView(makeActionChip("USB / Local APKs") { showLocalUsbApksDialog() })
-        toolsRow.addView(makeActionChip("+ Trusted Repo") { showAddRepoDialog() })
-        toolsRow.addView(makeActionChip("Refresh") { refreshCustomRepos() })
-        mainCol.addView(toolsRow)
+        topHeader.addView(TvGlassUi.makeIconPill(this, "Search", TvIconKind.SEARCH, tokens, lowRam) { showSearchOverlay() })
+        topHeader.addView(TvGlassUi.makeIconPill(this, "USB APKs", TvIconKind.FILE_MANAGER, tokens, lowRam) { showLocalUsbApksDrawer() })
+        topHeader.addView(TvGlassUi.makeIconPill(this, "+ Repo", TvIconKind.STORE, tokens, lowRam) { showAddRepoOverlay() })
+        topHeader.addView(TvGlassUi.makeIconPill(this, "Sync", TvIconKind.UPDATE, tokens, lowRam, highlighted = true) { refreshCustomRepos() })
+        mainCol.addView(topHeader)
 
-        // Quick Category Filter Row
-        val catScroll = android.widget.HorizontalScrollView(this).apply {
+        val catScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
         }
-        val catRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        catRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        catScroll.addView(catRow)
+        mainCol.addView(catScroll)
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(listContainer)
+        mainCol.addView(scroll)
+
+        rootFrame.addView(mainCol)
+        drawerHost = GlassSideDrawerHost(rootFrame, mainCol)
+        setContentView(rootFrame)
+
+        rebuildCategories()
+        renderCatalogue()
+        refreshCustomRepos()
+    }
+
+    override fun onDestroy() {
+        ioExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_UP && event.keyCode == KeyEvent.KEYCODE_BACK && drawerHost.isOpen()) {
+            drawerHost.dismiss()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun rebuildCategories() {
+        catRow.removeAllViews()
         listOf(
             StoreCategory.ALL,
             StoreCategory.UPDATES,
@@ -133,36 +151,21 @@ class ShibmaStoreActivity : AppCompatActivity() {
             StoreCategory.REMOTE_TOOLS,
             StoreCategory.FILE_MANAGERS
         ).forEach { cat ->
-            catRow.addView(makeActionChip(cat.title) {
-                selectedCategory = cat
-                renderCatalogue()
-            })
+            catRow.addView(
+                TvGlassUi.makeIconPill(this, cat.title, if (cat == StoreCategory.FAVOURITES) TvIconKind.STAR else null, tokens, lowRam, highlighted = cat == selectedCategory) {
+                    selectedCategory = cat
+                    rebuildCategories()
+                    renderCatalogue()
+                }
+            )
         }
-        catScroll.addView(catRow)
-        mainCol.addView(catScroll)
-
-        listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        mainCol.addView(listContainer)
-
-        scroll.addView(mainCol)
-        rootFrame.addView(scroll)
-        setContentView(rootFrame)
-
-        renderCatalogue()
-        refreshCustomRepos()
-    }
-
-    override fun onDestroy() {
-        ioExecutor.shutdownNow()
-        super.onDestroy()
     }
 
     private fun refreshCustomRepos() {
         val urls = prefs.getStoreRepoUrls()
-        statusView.text = "Syncing Shibma releases & ${urls.size} trusted repo(s)…"
+        statusView.text = "Syncing Shibma releases & ${urls.size} custom repo(s)…"
         ioExecutor.execute {
             val loaded = ArrayList<StoreAppListing>(ShibmaStoreCatalogue.DEFAULT_LISTINGS)
-            // Enrich Shibma Launcher & CARO TV Remote with live GitHub Release versions
             val selfRel = SelfUpdateChecker.fetchLatestReleaseSync("0.0.0", "Shibmagit/shibma-launcher")
             if (selfRel != null) {
                 val idx = loaded.indexOfFirst { it.id == "shibma-launcher" }
@@ -187,24 +190,19 @@ class ShibmaStoreActivity : AppCompatActivity() {
                 }
             }
             urls.forEach { url ->
-                runCatching { ShibmaStoreCatalogue.fetchJsonRepo(url) }.getOrNull()?.let { entries ->
-                    loaded.addAll(entries)
-                }
+                runCatching { ShibmaStoreCatalogue.fetchJsonRepo(url) }.getOrNull()?.let { loaded.addAll(it) }
             }
             runOnUiThread {
                 allListings.clear()
                 allListings.addAll(loaded.distinctBy { it.id })
-                statusView.text = "Loaded ${allListings.size} catalogue entries • Live GitHub sync complete"
+                statusView.text = "Loaded ${allListings.size} entries · SHA-256 & signature verification active"
                 renderCatalogue()
             }
         }
     }
 
     private fun renderCatalogue() {
-        val d = resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * d).toInt()
         listContainer.removeAllViews()
-
         val favs = prefs.getStoreFavoriteIds()
         val filtered = allListings.filter { app ->
             val installedVer = installedVersionCode(app.packageName)
@@ -227,7 +225,7 @@ class ShibmaStoreActivity : AppCompatActivity() {
                 text = "No apps match \"${selectedCategory.title}\"$querySuffix"
                 textSize = 14f
                 setTextColor(tokens.secondaryTextColor)
-                setPadding(dp(8), dp(24), dp(8), dp(24))
+                setPadding(12, 36, 12, 36)
             })
             return
         }
@@ -236,97 +234,67 @@ class ShibmaStoreActivity : AppCompatActivity() {
             val compatible = listing.isCompatibleWithDevice()
             val installedVer = installedVersionCode(listing.packageName)
             val isFav = listing.id in favs
-
-            val card = LiquidGlassCardView(this).apply {
-                isFocusable = true
-                isClickable = true
-                setCornerRadiusDp(16f)
-                applyTheme(tokens, lowRam)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(10) }
-                setPadding(dp(16), dp(14), dp(16), dp(14))
-                setOnClickListener { showListingDetailDialog(listing) }
-            }
-
-            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             val badges = buildList {
                 if (listing.tvCompatible) add("TV Ready")
                 if (listing.remoteFriendly) add("Remote OK")
-                if (listing.lightweight) add("Lightweight")
-                if (isFav) add("★ Fav")
-                if (installedVer != null) {
-                    add(if (listing.versionCode > installedVer) "Update Ready" else "Installed")
-                }
+                if (listing.lightweight) add("1GB Safe")
+                if (installedVer != null) add(if (listing.versionCode > installedVer) "Update Ready" else "Installed")
+                if (!compatible) add("SDK ${listing.minSdk}+ Req")
             }.joinToString(" · ")
 
-            row.addView(TextView(this).apply {
-                text = "${listing.name}  •  ${listing.versionName}  •  ${String.format(Locale.US, "%.1f MB", listing.sizeMb)}"
-                textSize = 15.5f
-                typeface = tokens.fontTypeface
-                setTextColor(tokens.primaryTextColor)
-            })
-            row.addView(TextView(this).apply {
-                text = "${listing.category.title} · $badges · " +
-                    if (compatible) "Compatible (API ${listing.minSdk}+)" else "Requires API ${listing.minSdk}+"
-                textSize = 12f
-                setTextColor(if (compatible) tokens.accentColor else 0xFFF59E0B.toInt())
-                setPadding(0, dp(4), 0, dp(4))
-            })
-            row.addView(TextView(this).apply {
-                text = "${listing.summary}\nSource: ${listing.sourceLabel}"
-                textSize = 12f
-                setTextColor(tokens.secondaryTextColor)
-            })
-            card.addView(row)
-            listContainer.addView(card)
+            listContainer.addView(
+                TvGlassUi.makeActionRowCard(
+                    context = this,
+                    title = "${listing.name}  •  ${listing.versionName}  •  ${String.format(Locale.US, "%.1f MB", listing.sizeMb)}",
+                    subtitle = "$badges · ${listing.sourceLabel}\n${listing.summary}",
+                    iconKind = if (isFav) TvIconKind.STAR else TvIconKind.STORE,
+                    selected = installedVer != null,
+                    tokens = tokens,
+                    lowRam = lowRam
+                ) {
+                    showListingDrawer(listing)
+                }
+            )
         }
     }
 
-    private fun showListingDetailDialog(listing: StoreAppListing) {
+    private fun showListingDrawer(listing: StoreAppListing) {
         val isFav = listing.id in prefs.getStoreFavoriteIds()
-        val msg = StringBuilder().apply {
-            appendLine("Package: ${listing.packageName}")
-            appendLine("Version: ${listing.versionName} (Code ${listing.versionCode})")
-            appendLine("Minimum Android SDK: API ${listing.minSdk}")
-            appendLine("Architectures: ${listing.supportedAbis.joinToString(", ")}")
-            appendLine("Source: ${listing.sourceLabel}")
-            appendLine()
-            appendLine(listing.summary)
-            if (!listing.expectedSha256.isNullOrBlank()) {
-                appendLine("\nExpected SHA-256: ${listing.expectedSha256.take(20)}…")
-            }
-            append("\nSecurity Note: Every APK is inspected for package ID, certificate signature & permissions and always requires your explicit install approval.")
-        }.toString()
+        val url = listing.downloadUrl
+        val actions = ArrayList<DrawerActionItem>()
 
-        val builder = AlertDialog.Builder(this)
-            .setTitle(listing.name)
-            .setMessage(msg)
-            .setNeutralButton(if (isFav) "Unfavourite" else "Favourite") { _, _ ->
+        if (!url.isNullOrBlank()) {
+            val isDirectApk = url.endsWith(".apk", ignoreCase = true)
+            actions.add(
+                DrawerActionItem(
+                    title = if (isDirectApk) "Download, Verify & Install APK" else "Open Release Page",
+                    subtitle = "SHA-256 + certificate signature inspected before Android install prompt",
+                    icon = TvIconKind.UPDATE,
+                    selected = true
+                ) {
+                    if (isDirectApk) {
+                        startDownloadAndVerify(listing.name, url, listing.expectedSha256)
+                    } else {
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }
+                }
+            )
+        }
+        actions.add(
+            DrawerActionItem(if (isFav) "Remove from Favourites" else "Add to Favourites", "", TvIconKind.STAR, selected = isFav) {
                 prefs.toggleStoreFavorite(listing.id)
                 renderCatalogue()
             }
-            .setNegativeButton("Close", null)
+        )
+        actions.add(
+            DrawerActionItem(
+                title = "Compatibility: API ${listing.minSdk}+ · ABIs: ${listing.supportedAbis.joinToString(", ")}",
+                subtitle = listing.summary,
+                icon = TvIconKind.DEVICE
+            ) {}
+        )
 
-        val url = listing.downloadUrl
-        if (!url.isNullOrBlank()) {
-            val actionText = if (url.endsWith(".apk", ignoreCase = true)) {
-                "Download & Verify APK"
-            } else {
-                "Open Release Page"
-            }
-            builder.setPositiveButton(actionText) { _, _ ->
-                if (url.endsWith(".apk", ignoreCase = true)) {
-                    startDownloadAndVerify(listing.name, url, listing.expectedSha256)
-                } else {
-                    runCatching {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }
-                }
-            }
-        }
-        builder.show()
+        drawerHost.showDrawer(listing.name, "${listing.packageName} · ${listing.sourceLabel}", tokens, lowRam, actions)
     }
 
     private fun startDownloadAndVerify(title: String, url: String, expectedSha256: String?) {
@@ -345,28 +313,18 @@ class ShibmaStoreActivity : AppCompatActivity() {
                 val apkFile = ApkVerificationAndInstaller.downloadApk(this, url, title) { pct ->
                     runOnUiThread { progress.progress = pct }
                 }
-                val report = ApkVerificationAndInstaller.inspectApk(this, apkFile, expectedSha256)
-                apkFile to report
+                ApkVerificationAndInstaller.inspectApk(this, apkFile, expectedSha256)
             }
             runOnUiThread {
                 dlg.dismiss()
-                result.onSuccess { (file, report) ->
+                result.onSuccess { report ->
                     if (report == null) {
-                        Toast.makeText(this, "Downloaded file could not be parsed as a valid APK", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Downloaded file could not be parsed as an APK", Toast.LENGTH_LONG).show()
                     } else {
                         showVerificationInstallPrompt(report)
                     }
                 }.onFailure { err ->
-                    AlertDialog.Builder(this)
-                        .setTitle("Download Stopped")
-                        .setMessage(err.message ?: "Unable to fetch APK")
-                        .setPositiveButton("Open in Browser") { _, _ ->
-                            runCatching {
-                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            }
-                        }
-                        .setNegativeButton("Close", null)
-                        .show()
+                    Toast.makeText(this, err.message ?: "Download failed", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -376,104 +334,95 @@ class ShibmaStoreActivity : AppCompatActivity() {
         val shaLine = when (report.sha256Matched) {
             true -> "SHA-256 Verified: MATCH"
             false -> "WARNING: SHA-256 MISMATCH!"
-            null -> "File SHA-256: ${report.sha256Hex.take(24)}…"
+            null -> "SHA-256: ${report.sha256Hex.take(24)}…"
         }
-        val permsText = if (report.permissions.isEmpty()) {
-            "None"
-        } else {
-            report.permissions.take(6).joinToString("\n • ") { it.substringAfterLast('.') } +
-                if (report.permissions.size > 6) "\n • (+${report.permissions.size - 6} more)" else ""
-        }
-        val details = """
-            Package: ${report.packageName}
-            Version: ${report.versionName} (${report.versionCode}) • ${String.format(Locale.US, "%.1f MB", report.sizeMb)}
-            Cert Fingerprint: ${report.signatureCertSha256}
-            $shaLine
+        val permsText = if (report.permissions.isEmpty()) "None"
+        else report.permissions.take(6).joinToString(", ") { it.substringAfterLast('.') }
 
-            Requested Permissions:
-             • $permsText
-
-            Proceed to Android's official install confirmation?
-        """.trimIndent()
-
-        AlertDialog.Builder(this)
-            .setTitle("Verify APK Before Install")
-            .setMessage(details)
-            .setPositiveButton("Install Now") { _, _ ->
-                if (!ApkVerificationAndInstaller.canRequestPackageInstalls(this)) {
-                    Toast.makeText(this, "Allow Unknown Apps for Shibma Launcher first", Toast.LENGTH_LONG).show()
-                    ApkVerificationAndInstaller.launchUnknownSourcesSettings(this)
-                } else {
-                    ApkVerificationAndInstaller.promptSystemInstall(this, report.file)
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        drawerHost.showDrawer(
+            title = "Install ${report.packageName}?",
+            subtitle = "v${report.versionName} · Cert: ${report.signatureCertSha256}\n$shaLine",
+            tokens = tokens,
+            lowRam = lowRam,
+            items = listOf(
+                DrawerActionItem("Approve & Open Android Installer", "Permissions: $permsText", TvIconKind.CHECK, selected = true) {
+                    if (!ApkVerificationAndInstaller.canRequestPackageInstalls(this)) {
+                        Toast.makeText(this, "Allow Unknown Apps for Shibma Launcher first", Toast.LENGTH_LONG).show()
+                        ApkVerificationAndInstaller.launchUnknownSourcesSettings(this)
+                    } else {
+                        ApkVerificationAndInstaller.promptSystemInstall(this, report.file)
+                    }
+                },
+                DrawerActionItem("Cancel Installation", "Nothing was modified", TvIconKind.STOCK_HOME) {}
+            )
+        )
     }
 
-    private fun showLocalUsbApksDialog() {
+    private fun showLocalUsbApksDrawer() {
         val apks = ApkVerificationAndInstaller.scanLocalAndUsbApks(this)
         if (apks.isEmpty()) {
             Toast.makeText(this, "No .apk files found in Downloads or mounted USB storage", Toast.LENGTH_LONG).show()
             return
         }
-        val names = apks.map { "${it.name} (${String.format(Locale.US, "%.1f MB", it.length() / (1024f * 1024f))})" }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Local & USB APKs (${apks.size})")
-            .setItems(names) { _, idx ->
-                val report = ApkVerificationAndInstaller.inspectApk(this, apks[idx])
-                if (report != null) {
-                    showVerificationInstallPrompt(report)
-                } else {
-                    Toast.makeText(this, "Could not inspect ${apks[idx].name}", Toast.LENGTH_SHORT).show()
+        drawerHost.showDrawer(
+            title = "Local & USB APKs (${apks.size})",
+            subtitle = "Select an APK to inspect signatures & permissions before install",
+            tokens = tokens,
+            lowRam = lowRam,
+            items = apks.map { file ->
+                DrawerActionItem(
+                    title = file.name,
+                    subtitle = String.format(Locale.US, "%.2f MB · %s", file.length() / (1024f * 1024f), file.parentFile?.name ?: ""),
+                    icon = TvIconKind.FILE_MANAGER
+                ) {
+                    val report = ApkVerificationAndInstaller.inspectApk(this, file)
+                    if (report != null) showVerificationInstallPrompt(report)
+                    else Toast.makeText(this, "Could not inspect ${file.name}", Toast.LENGTH_SHORT).show()
                 }
             }
-            .setNegativeButton("Close", null)
-            .show()
+        )
     }
 
-    private fun showAddRepoDialog() {
-        val input = EditText(this).apply {
-            hint = "https://example.com/shibma-repo.json"
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Trusted JSON Repositories")
-            .setMessage("Add a JSON repository URL (active repos: ${prefs.getStoreRepoUrls().size})")
-            .setView(input)
-            .setPositiveButton("Add & Sync") { _, _ ->
-                val u = input.text.toString().trim()
-                if (u.startsWith("http")) {
-                    prefs.addStoreRepoUrl(u)
-                    refreshCustomRepos()
-                }
+    private fun showSearchOverlay() {
+        drawerHost.showTextPrompt(
+            title = "Search Shibma Store",
+            message = "Filter by app name, package ID, or summary",
+            initialText = searchQuery,
+            hint = "Search TV apps…",
+            tokens = tokens,
+            lowRam = lowRam,
+            positiveLabel = "Search",
+            neutralLabel = "Clear",
+            onNeutral = {
+                searchQuery = ""
+                renderCatalogue()
             }
-            .setNeutralButton("Clear Custom Repos") { _, _ ->
+        ) { q ->
+            searchQuery = q.trim()
+            renderCatalogue()
+        }
+    }
+
+    private fun showAddRepoOverlay() {
+        drawerHost.showTextPrompt(
+            title = "Trusted JSON Repositories",
+            message = "Add custom JSON repo URL (active repos: ${prefs.getStoreRepoUrls().size})",
+            initialText = "",
+            hint = "https://example.com/shibma-repo.json",
+            tokens = tokens,
+            lowRam = lowRam,
+            positiveLabel = "Add & Sync",
+            neutralLabel = "Clear Custom",
+            onNeutral = {
                 prefs.getStoreRepoUrls().forEach { prefs.removeStoreRepoUrl(it) }
                 refreshCustomRepos()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun makeActionChip(label: String, onClick: () -> Unit): LiquidGlassCardView {
-        val d = resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * d).toInt()
-        return LiquidGlassCardView(this).apply {
-            isFocusable = true
-            isClickable = true
-            setCornerRadiusDp(12f)
-            applyTheme(tokens, lowRam)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(8) }
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setOnClickListener { onClick() }
-            addView(TextView(context).apply {
-                text = label
-                textSize = 12f
-                setTextColor(tokens.accentColor)
-            })
+        ) { raw ->
+            val u = raw.trim()
+            if (u.startsWith("http")) {
+                prefs.addStoreRepoUrl(u)
+                refreshCustomRepos()
+            }
         }
     }
 

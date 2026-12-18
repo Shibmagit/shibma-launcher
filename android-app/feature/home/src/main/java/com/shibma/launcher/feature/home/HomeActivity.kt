@@ -1,24 +1,24 @@
 package com.shibma.launcher.feature.home
 
-import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
-import android.text.InputType
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
@@ -26,10 +26,14 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.shibma.launcher.core.design.DrawerActionItem
+import com.shibma.launcher.core.design.GlassSideDrawerHost
 import com.shibma.launcher.core.design.LiquidGlassBackdropView
 import com.shibma.launcher.core.design.LiquidGlassCardView
 import com.shibma.launcher.core.design.ThemeEngine
 import com.shibma.launcher.core.design.ThemeTokens
+import com.shibma.launcher.core.design.TvGlassUi
+import com.shibma.launcher.core.design.TvIconKind
 import com.shibma.launcher.core.design.WallpaperDecoder
 import com.shibma.launcher.core.design.WallpaperStyle
 import com.shibma.launcher.core.system.AppDiscoveryRepository
@@ -55,15 +59,13 @@ import com.shibma.launcher.feature.remote.ShibmaAirMouseAccessibilityService
 import com.shibma.launcher.feature.store.LauncherUpdateFlow
 import com.shibma.launcher.feature.store.ShibmaStoreActivity
 import com.shibma.launcher.feature.studio.ThemeStudioActivity
-import java.util.Locale
 
 /**
- * Full-featured Shibma Launcher Home Activity:
- * - Adaptive Legacy/Advanced Liquid Glass backdrop & surfaces
- * - 5 switchable Home Layouts (Modular, Minimal Grid, Horizontal Dock Spotlight, Full Drawer, Content Dashboard)
- * - Customizable Dashboard (Clock, Network/RAM/Storage, Optional Weather, Quick Settings, Live TV)
- * - Pinned Dock, Recently Opened Row, Custom Categories, App Search, Sorting, Rename, Hide & PIN lock
- * - Optional CARO TV Remote Air Mouse Bridge + Screensaver idle timer
+ * Shibma Launcher v1.1.0 Home Experience:
+ * - Cinematic 10-foot header + Glass icon pill dock (Live TV, Search, Sort, Store, Studio, Quick Settings)
+ * - Widescreen 16:9 Android TV Banner & Brand-tinted Liquid Glass shelves/grid
+ * - Reactive background aura shifting smoothly with focused app brand color
+ * - Zero plain OS popups: sleek GlassSideDrawerHost for Quick Settings, App Options, Search & Sort
  */
 class HomeActivity : AppCompatActivity() {
 
@@ -72,21 +74,26 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var lowRamPolicy: LowRamPolicy
     private lateinit var tokens: ThemeTokens
 
+    private lateinit var rootFrame: FrameLayout
+    private lateinit var contentLayer: LinearLayout
     private lateinit var backdropView: LiquidGlassBackdropView
-    private lateinit var dashboardBar: LiquidGlassCardView
+    private lateinit var drawerHost: GlassSideDrawerHost
+
     private lateinit var clockView: TextClock
-    private lateinit var statusLineView: TextView
+    private lateinit var dateView: TextClock
+    private lateinit var statusPillView: TextView
     private lateinit var weatherView: TextView
+    private lateinit var topActionsRow: LinearLayout
 
     private lateinit var spotlightCard: LiquidGlassCardView
     private lateinit var spotlightTitleView: TextView
     private lateinit var spotlightMetaView: TextView
 
     private lateinit var categoryBar: LinearLayout
-    private lateinit var recentHeaderView: TextView
-    private lateinit var recentRecycler: RecyclerView
     private lateinit var dockHeaderView: TextView
     private lateinit var dockRecycler: RecyclerView
+    private lateinit var recentHeaderView: TextView
+    private lateinit var recentRecycler: RecyclerView
     private lateinit var gridHeaderView: TextView
     private lateinit var appGridRecycler: RecyclerView
     private lateinit var airMouseOverlay: AirMouseOverlayView
@@ -147,9 +154,15 @@ class HomeActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         resetScreensaverTimer()
-        if (event.action == KeyEvent.ACTION_UP && event.keyCode == KeyEvent.KEYCODE_MENU) {
-            showQuickSettingsDialog()
-            return true
+        if (event.action == KeyEvent.ACTION_UP) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK && drawerHost.isOpen()) {
+                drawerHost.dismiss()
+                return true
+            }
+            if (event.keyCode == KeyEvent.KEYCODE_MENU) {
+                if (drawerHost.isOpen()) drawerHost.dismiss() else showQuickSettingsDrawer()
+                return true
+            }
         }
         return super.dispatchKeyEvent(event)
     }
@@ -181,100 +194,139 @@ class HomeActivity : AppCompatActivity() {
         val d = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * d).toInt()
 
-        val rootFrame = FrameLayout(this)
+        rootFrame = FrameLayout(this)
         backdropView = LiquidGlassBackdropView(this)
         rootFrame.addView(backdropView)
 
-        val mainColumn = LinearLayout(this).apply {
+        contentLayer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(14), dp(22), dp(12))
+            setPadding(dp(26), dp(18), dp(26), dp(8))
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
-        // 1. Dashboard Header
-        dashboardBar = LiquidGlassCardView(this).apply {
-            setCornerRadiusDp(18f)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
-            }
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-        }
-        val dashRow = LinearLayout(this).apply {
+        // 1. Clean Cinematic Header (Left: Big Light Clock & Status | Right: Glass Pill Bar)
+        val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
         }
-        val brandCol = LinearLayout(this).apply {
+
+        val clockCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(18)
+            }
+        }
+        val timeDateLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
         }
         clockView = TextClock(this).apply {
-            format12Hour = "h:mm a · EEE, MMM d"
-            format24Hour = "HH:mm · EEE, MMM d"
-            textSize = 17.5f
+            format12Hour = "h:mm"
+            format24Hour = "HH:mm"
+            textSize = 28f
         }
-        statusLineView = TextView(this).apply { textSize = 11.5f }
+        dateView = TextClock(this).apply {
+            format12Hour = "  a · EEE, MMM d"
+            format24Hour = "  EEE, MMM d"
+            textSize = 12f
+            setPadding(dp(4), 0, 0, dp(4))
+        }
+        timeDateLine.addView(clockView)
+        timeDateLine.addView(dateView)
+
+        statusPillView = TextView(this).apply { textSize = 11.5f }
         weatherView = TextView(this).apply {
             textSize = 11.5f
             visibility = View.GONE
         }
-        brandCol.addView(clockView)
-        brandCol.addView(statusLineView)
-        brandCol.addView(weatherView)
-        dashRow.addView(brandCol)
+        clockCol.addView(timeDateLine)
+        clockCol.addView(statusPillView)
+        clockCol.addView(weatherView)
+        headerRow.addView(clockCol)
 
-        dashRow.addView(buildDashAction("Live TV") { launchLiveTv() })
-        dashRow.addView(buildDashAction("Search") { showSearchDialog() })
-        dashRow.addView(buildDashAction("Sort") { showSortDialog() })
-        dashRow.addView(buildDashAction("Studio") { launchWithPinIfNeeded { startActivity(Intent(this, ThemeStudioActivity::class.java)) } })
-        dashRow.addView(buildDashAction("Store") { startActivity(Intent(this, ShibmaStoreActivity::class.java)) })
-        dashRow.addView(buildDashAction("Quick") { showQuickSettingsDialog() })
-        dashRow.addView(buildDashAction("Device") { startActivity(Intent(this, DeviceCentreActivity::class.java)) })
-
-        dashboardBar.addView(dashRow)
-        mainColumn.addView(dashboardBar)
-
-        // 2. Spotlight Banner (used prominently in Horizontal Dock Spotlight & Content Dashboard)
-        spotlightCard = LiquidGlassCardView(this).apply {
-            setCornerRadiusDp(18f)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
-            }
-            setPadding(dp(18), dp(12), dp(18), dp(12))
-            visibility = View.GONE
+        val actionsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val spotCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        spotlightTitleView = TextView(this).apply { textSize = 18f }
-        spotlightMetaView = TextView(this).apply { textSize = 12f }
-        spotCol.addView(spotlightTitleView)
-        spotCol.addView(spotlightMetaView)
-        spotlightCard.addView(spotCol)
-        mainColumn.addView(spotlightCard)
+        topActionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        }
+        actionsScroll.addView(topActionsRow)
+        headerRow.addView(actionsScroll)
+        contentLayer.addView(headerRow)
 
-        // 3. Category Tabs Strip
+        // Scrollable Body holding Spotlight, Categories, Shelves & Widescreen App Grid
+        val bodyScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val bodyCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        // 2. Focused App Hero Spotlight Card
+        spotlightCard = LiquidGlassCardView(this).apply {
+            setCornerRadiusDp(20f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+            setPadding(dp(20), dp(14), dp(20), dp(14))
+        }
+        val spotRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val spotTextCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        spotlightTitleView = TextView(this).apply {
+            text = "Shibma Launcher"
+            textSize = 19f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        spotlightMetaView = TextView(this).apply {
+            text = "Press OK to launch · Long-press OK for app options · Menu for Quick Settings"
+            textSize = 12f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        spotTextCol.addView(spotlightTitleView)
+        spotTextCol.addView(spotlightMetaView)
+        spotRow.addView(spotTextCol)
+        spotlightCard.addView(spotRow)
+        bodyCol.addView(spotlightCard)
+
+        // 3. Category Pills
         val catScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(6)
+                bottomMargin = dp(10)
             }
         }
         categoryBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         catScroll.addView(categoryBar)
-        mainColumn.addView(catScroll)
+        bodyCol.addView(catScroll)
 
-        // 4. Dock Row
-        dockHeaderView = TextView(this).apply {
-            text = "Pinned Favourites"
-            textSize = 12.5f
-            setPadding(dp(4), 0, 0, dp(2))
-        }
-        mainColumn.addView(dockHeaderView)
-
+        // 4. Shelves + Grid
         val iconCache = LowRamMonitor.getOrCreateIconCache(lowRamPolicy.iconCacheSizeKb)
+        val bannerCache = LowRamMonitor.getOrCreateBannerCache(lowRamPolicy.iconCacheSizeKb)
         val iconSz = prefs.getIconSizeMode()
         val locked = prefs.getLockedPackages()
 
+        dockHeaderView = TextView(this).apply {
+            text = "★ Pinned Favourites"
+            textSize = 14f
+            setPadding(dp(4), dp(2), 0, dp(4))
+        }
+        bodyCol.addView(dockHeaderView)
+
         dockAdapter = AppTileAdapter(
             context = this,
+            appRepo = appRepo,
             compactDockMode = true,
             tokens = tokens,
             lowRamMode = lowRamPolicy.enabled,
@@ -282,30 +334,32 @@ class HomeActivity : AppCompatActivity() {
             lockedPackages = locked,
             maxIconPx = lowRamPolicy.maxIconPx,
             iconCache = iconCache,
+            bannerCache = bannerCache,
             onAppClick = { handleLaunchApp(it) },
-            onAppLongClick = { showAppActionsDialog(it) },
-            onAppFocused = { updateSpotlight(it) }
+            onAppLongClick = { showAppActionsDrawer(it) },
+            onAppFocused = { app, brand -> onTileFocused(app, brand) }
         )
         dockRecycler = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@HomeActivity, RecyclerView.HORIZONTAL, false)
             adapter = dockAdapter
+            isNestedScrollingEnabled = false
             setItemViewCacheSize(lowRamPolicy.recyclerItemCacheSize)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(6)
+                bottomMargin = dp(10)
             }
         }
-        mainColumn.addView(dockRecycler)
+        bodyCol.addView(dockRecycler)
 
-        // 5. Recent Apps Row
         recentHeaderView = TextView(this).apply {
             text = "Recently Opened"
-            textSize = 12.5f
-            setPadding(dp(4), 0, 0, dp(2))
+            textSize = 14f
+            setPadding(dp(4), dp(2), 0, dp(4))
         }
-        mainColumn.addView(recentHeaderView)
+        bodyCol.addView(recentHeaderView)
 
         recentAdapter = AppTileAdapter(
             context = this,
+            appRepo = appRepo,
             compactDockMode = true,
             tokens = tokens,
             lowRamMode = lowRamPolicy.enabled,
@@ -313,30 +367,32 @@ class HomeActivity : AppCompatActivity() {
             lockedPackages = locked,
             maxIconPx = lowRamPolicy.maxIconPx,
             iconCache = iconCache,
+            bannerCache = bannerCache,
             onAppClick = { handleLaunchApp(it) },
-            onAppLongClick = { showAppActionsDialog(it) },
-            onAppFocused = { updateSpotlight(it) }
+            onAppLongClick = { showAppActionsDrawer(it) },
+            onAppFocused = { app, brand -> onTileFocused(app, brand) }
         )
         recentRecycler = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@HomeActivity, RecyclerView.HORIZONTAL, false)
             adapter = recentAdapter
+            isNestedScrollingEnabled = false
             setItemViewCacheSize(lowRamPolicy.recyclerItemCacheSize)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(6)
+                bottomMargin = dp(10)
             }
         }
-        mainColumn.addView(recentRecycler)
+        bodyCol.addView(recentRecycler)
 
-        // 6. All Apps Grid
         gridHeaderView = TextView(this).apply {
-            text = "Applications"
-            textSize = 12.5f
-            setPadding(dp(4), 0, 0, dp(2))
+            text = "All Applications"
+            textSize = 14f
+            setPadding(dp(4), dp(2), 0, dp(4))
         }
-        mainColumn.addView(gridHeaderView)
+        bodyCol.addView(gridHeaderView)
 
         gridAdapter = AppTileAdapter(
             context = this,
+            appRepo = appRepo,
             compactDockMode = false,
             tokens = tokens,
             lowRamMode = lowRamPolicy.enabled,
@@ -344,19 +400,25 @@ class HomeActivity : AppCompatActivity() {
             lockedPackages = locked,
             maxIconPx = lowRamPolicy.maxIconPx,
             iconCache = iconCache,
+            bannerCache = bannerCache,
             onAppClick = { handleLaunchApp(it) },
-            onAppLongClick = { showAppActionsDialog(it) },
-            onAppFocused = { updateSpotlight(it) }
+            onAppLongClick = { showAppActionsDrawer(it) },
+            onAppFocused = { app, brand -> onTileFocused(app, brand) }
         )
         appGridRecycler = RecyclerView(this).apply {
             layoutManager = GridLayoutManager(this@HomeActivity, prefs.getGridColumns())
             adapter = gridAdapter
+            isNestedScrollingEnabled = false
             setItemViewCacheSize(lowRamPolicy.recyclerItemCacheSize)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        mainColumn.addView(appGridRecycler)
+        bodyCol.addView(appGridRecycler)
 
-        rootFrame.addView(mainColumn)
+        bodyScroll.addView(bodyCol)
+        contentLayer.addView(bodyScroll)
+        rootFrame.addView(contentLayer)
+
+        drawerHost = GlassSideDrawerHost(rootFrame, contentLayer)
 
         airMouseOverlay = AirMouseOverlayView(this).apply {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -367,20 +429,23 @@ class HomeActivity : AppCompatActivity() {
 
     private fun applyCurrentConfigurationToUi() {
         backdropView.applyTheme(tokens, wallpaper = decodedWallpaper, lowRamMode = lowRamPolicy.enabled)
-        dashboardBar.applyTheme(tokens, lowRamPolicy.enabled)
         spotlightCard.applyTheme(tokens, lowRamPolicy.enabled)
 
+        val boldFont = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
         clockView.visibility = if (prefs.showClockSection()) View.VISIBLE else View.GONE
-        clockView.typeface = tokens.fontTypeface
+        dateView.visibility = clockView.visibility
+        clockView.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         clockView.setTextColor(tokens.primaryTextColor)
+        dateView.typeface = tokens.fontTypeface
+        dateView.setTextColor(tokens.secondaryTextColor)
 
-        statusLineView.visibility = if (prefs.showStatusMetrics()) View.VISIBLE else View.GONE
-        statusLineView.setTextColor(tokens.secondaryTextColor)
+        statusPillView.visibility = if (prefs.showStatusMetrics()) View.VISIBLE else View.GONE
+        statusPillView.setTextColor(tokens.secondaryTextColor)
 
         weatherView.setTextColor(tokens.accentColor)
         if (prefs.showWeatherSection()) {
             weatherView.visibility = View.VISIBLE
-            weatherView.text = prefs.getCachedWeatherSummary().ifBlank { "Weather enabled · Refreshing…" }
+            weatherView.text = prefs.getCachedWeatherSummary().ifBlank { "Weather loading…" }
             if (!lowRamPolicy.enabled) {
                 WeatherRepository.fetchWeatherAsync(prefs.getWeatherCity()) { summary ->
                     if (!summary.isNullOrBlank()) {
@@ -392,6 +457,15 @@ class HomeActivity : AppCompatActivity() {
         } else {
             weatherView.visibility = View.GONE
         }
+
+        dockHeaderView.typeface = boldFont
+        dockHeaderView.setTextColor(tokens.primaryTextColor)
+        recentHeaderView.typeface = boldFont
+        recentHeaderView.setTextColor(tokens.primaryTextColor)
+        gridHeaderView.typeface = boldFont
+        gridHeaderView.setTextColor(tokens.primaryTextColor)
+
+        rebuildTopActionPills()
 
         val cols = prefs.getGridColumns()
         val gm = appGridRecycler.layoutManager as? GridLayoutManager
@@ -419,6 +493,28 @@ class HomeActivity : AppCompatActivity() {
         updateLayoutModeVisibility()
     }
 
+    private fun rebuildTopActionPills() {
+        topActionsRow.removeAllViews()
+        topActionsRow.addView(TvGlassUi.makeIconPill(this, "Live TV", TvIconKind.LIVE_TV, tokens, lowRamPolicy.enabled, highlighted = true) {
+            launchLiveTv()
+        })
+        topActionsRow.addView(TvGlassUi.makeIconPill(this, "Search", TvIconKind.SEARCH, tokens, lowRamPolicy.enabled) {
+            showSearchOverlay()
+        })
+        topActionsRow.addView(TvGlassUi.makeIconPill(this, "Sort", TvIconKind.SORT, tokens, lowRamPolicy.enabled) {
+            showSortDrawer()
+        })
+        topActionsRow.addView(TvGlassUi.makeIconPill(this, "Store", TvIconKind.STORE, tokens, lowRamPolicy.enabled) {
+            startActivity(Intent(this, ShibmaStoreActivity::class.java))
+        })
+        topActionsRow.addView(TvGlassUi.makeIconPill(this, "Studio", TvIconKind.STUDIO, tokens, lowRamPolicy.enabled) {
+            launchWithPinIfNeeded { startActivity(Intent(this, ThemeStudioActivity::class.java)) }
+        })
+        topActionsRow.addView(TvGlassUi.makeIconPill(this, "Settings", TvIconKind.QUICK_SETTINGS, tokens, lowRamPolicy.enabled) {
+            showQuickSettingsDrawer()
+        })
+    }
+
     private fun updateLayoutModeVisibility() {
         val layout = prefs.getLayoutMode()
         spotlightCard.visibility = if (layout == HomeLayoutMode.HORIZONTAL_DOCK || layout == HomeLayoutMode.CONTENT_DASHBOARD) {
@@ -438,76 +534,49 @@ class HomeActivity : AppCompatActivity() {
         appGridRecycler.visibility = if (showGrid) View.VISIBLE else View.GONE
     }
 
-    private fun updateSpotlight(entry: AppEntry) {
+    private fun onTileFocused(entry: AppEntry, brandColor: Int?) {
+        if (brandColor != null) {
+            backdropView.setReactiveFocusAccent(brandColor, lowRamPolicy.enabled)
+            spotlightCard.setBrandTintColor(brandColor)
+        }
         spotlightTitleView.text = entry.label
-        spotlightTitleView.typeface = tokens.fontTypeface
+        spotlightTitleView.typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
         spotlightTitleView.setTextColor(tokens.primaryTextColor)
+        val tvTag = if (entry.isTvLeanback) "Android TV Banner" else "App"
         spotlightMetaView.text =
-            "${entry.packageName} · v${entry.versionName.ifBlank { "?" }} · " +
-            if (entry.isTvLeanback) "TV Leanback Ready" else "Standard App"
-        spotlightMetaView.setTextColor(tokens.accentColor)
+            "${entry.packageName} · v${entry.versionName.ifBlank { "?" }} · $tvTag · Hold OK to manage"
+        spotlightMetaView.setTextColor(tokens.secondaryTextColor)
     }
 
     private fun rebuildCategoryChips() {
-        val d = resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * d).toInt()
         categoryBar.removeAllViews()
-
         val customCats = prefs.getCustomCategories().keys.toList()
         val tabs = listOf("ALL", "FAVOURITES", "RECENT") + customCats
         tabs.forEach { tab ->
             val selected = selectedCategoryFilter == tab
-            val chip = LiquidGlassCardView(this).apply {
-                isFocusable = true
-                isClickable = true
-                setCornerRadiusDp(10f)
-                applyTheme(tokens, lowRamPolicy.enabled)
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = dp(6)
-                }
-                setPadding(dp(11), dp(6), dp(11), dp(6))
-                setOnClickListener {
+            categoryBar.addView(
+                TvGlassUi.makeIconPill(
+                    context = this,
+                    label = tab,
+                    iconKind = if (tab == "FAVOURITES") TvIconKind.STAR else null,
+                    tokens = tokens,
+                    lowRam = lowRamPolicy.enabled,
+                    highlighted = selected
+                ) {
                     selectedCategoryFilter = tab
+                    rebuildCategoryChips()
                     filterAndDisplayApps()
                 }
-                addView(TextView(context).apply {
-                    text = if (selected) "● $tab" else tab
-                    textSize = 11.5f
-                    setTextColor(if (selected) tokens.accentColor else tokens.primaryTextColor)
-                })
-            }
-            categoryBar.addView(chip)
-        }
-    }
-
-    private fun buildDashAction(label: String, onClick: () -> Unit): LiquidGlassCardView {
-        val d = resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * d).toInt()
-        return LiquidGlassCardView(this).apply {
-            isFocusable = true
-            isClickable = true
-            setCornerRadiusDp(12f)
-            applyTheme(tokens, lowRamPolicy.enabled)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(6)
-            }
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            setOnClickListener { onClick() }
-            addView(TextView(context).apply {
-                text = label
-                textSize = 12f
-                typeface = tokens.fontTypeface
-                setTextColor(tokens.accentColor)
-            })
+            )
         }
     }
 
     private fun refreshDashboardTelemetry() {
         val mem = LowRamMonitor.readSnapshot(this)
         val net = DeviceInfoProvider.readNetworkSummary(this)
-        val ramLabel = if (lowRamPolicy.enabled) "Low RAM" else "Std"
-        statusLineView.text =
-            "${tokens.preset.displayName} • $net • ${mem.availableRamMb}/${mem.totalRamMb} MB ($ramLabel)"
+        val ramMode = if (lowRamPolicy.enabled) "Low RAM Optimized" else "Standard"
+        statusPillView.text =
+            "$net · ${mem.availableRamMb}/${mem.totalRamMb} MB Free ($ramMode) · ${tokens.preset.displayName}"
     }
 
     private fun reloadApps() {
@@ -563,7 +632,7 @@ class HomeActivity : AppCompatActivity() {
         }
 
         gridAdapter?.submitList(sorted)
-        val searchNote = if (searchFilter.isNotBlank()) " · Filter: \"$searchFilter\"" else ""
+        val searchNote = if (searchFilter.isNotBlank()) " · Filtered: \"$searchFilter\"" else ""
         gridHeaderView.text = "Applications (${sorted.size}) · ${prefs.getSortOrder().displayName}$searchNote"
         updateLayoutModeVisibility()
     }
@@ -638,178 +707,207 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun promptPinAndRun(onSuccess: () -> Unit) {
-        val et = EditText(this).apply {
-            hint = "Enter Security PIN"
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-        }
-        AlertDialog.Builder(this)
-            .setTitle("PIN Required")
-            .setView(et)
-            .setPositiveButton("Unlock") { _, _ ->
-                if (prefs.verifyPin(et.text.toString().trim())) {
-                    onSuccess()
-                } else {
-                    Toast.makeText(this, "Incorrect PIN", Toast.LENGTH_SHORT).show()
-                }
+        drawerHost.showTextPrompt(
+            title = "Parental / Security PIN",
+            message = "Enter your Shibma PIN to unlock",
+            initialText = "",
+            hint = "Enter PIN",
+            isPassword = true,
+            tokens = tokens,
+            lowRam = lowRamPolicy.enabled,
+            positiveLabel = "Unlock"
+        ) { raw ->
+            if (prefs.verifyPin(raw.trim())) {
+                onSuccess()
+            } else {
+                Toast.makeText(this, "Incorrect PIN", Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
     }
 
-    private fun showSearchDialog() {
-        val et = EditText(this).apply {
-            hint = "Type app name…"
-            setText(searchFilter)
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Search Installed Apps")
-            .setView(et)
-            .setPositiveButton("Apply") { _, _ ->
-                searchFilter = et.text.toString().trim()
-                filterAndDisplayApps()
-            }
-            .setNeutralButton("Clear") { _, _ ->
+    private fun showSearchOverlay() {
+        drawerHost.showTextPrompt(
+            title = "Search Applications",
+            message = "Filter apps by name or package ID",
+            initialText = searchFilter,
+            hint = "e.g., YouTube, Kodi, VLC…",
+            tokens = tokens,
+            lowRam = lowRamPolicy.enabled,
+            positiveLabel = "Search",
+            neutralLabel = "Clear",
+            onNeutral = {
                 searchFilter = ""
                 filterAndDisplayApps()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        ) { q ->
+            searchFilter = q.trim()
+            filterAndDisplayApps()
+        }
     }
 
-    private fun showSortDialog() {
-        val orders = AppSortOrder.entries
-        val names = orders.map { it.displayName }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Sort Applications")
-            .setItems(names) { _, idx ->
-                prefs.setSortOrder(orders[idx])
-                filterAndDisplayApps()
-            }
-            .show()
-    }
-
-    private fun showQuickSettingsDialog() {
-        val options = arrayOf(
-            "Check for Shibma Updates",
-            "Open Shibma Theme Studio",
-            "Open Shibma Store",
-            "Open Application Manager",
-            "Open Built-in File Manager",
-            "Phone Companion (QR Transfer)",
-            "Remote & Air Mouse Settings",
-            "Open Shibma Device Centre",
-            "Launch Screensaver Now",
-            "Wi-Fi Settings",
-            "Bluetooth Settings",
-            "Display & Sound Settings",
-            "Open Stock OEM Launcher",
-            "Change Default Home App"
-        )
-        AlertDialog.Builder(this)
-            .setTitle("Shibma Quick Settings")
-            .setItems(options) { _, idx ->
-                when (idx) {
-                    0 -> LauncherUpdateFlow.checkAndPrompt(this, manual = true)
-                    1 -> launchWithPinIfNeeded { startActivity(Intent(this, ThemeStudioActivity::class.java)) }
-                    2 -> startActivity(Intent(this, ShibmaStoreActivity::class.java))
-                    3 -> launchWithPinIfNeeded { startActivity(Intent(this, AppManagerActivity::class.java)) }
-                    4 -> startActivity(Intent(this, FileManagerActivity::class.java))
-                    5 -> startActivity(Intent(this, PhoneCompanionActivity::class.java))
-                    6 -> startActivity(Intent(this, InputSettingsActivity::class.java))
-                    7 -> startActivity(Intent(this, DeviceCentreActivity::class.java))
-                    8 -> startActivity(Intent(this, ScreensaverActivity::class.java))
-                    9 -> runCatching { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    10 -> runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    11 -> runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    12 -> StockLauncherGuard.launchOriginalLauncher(this)
-                    13 -> StockLauncherGuard.openSystemHomeChooser(this)
+    private fun showSortDrawer() {
+        val current = prefs.getSortOrder()
+        drawerHost.showDrawer(
+            title = "Sort Applications",
+            subtitle = "Choose how apps are ordered in your grid",
+            tokens = tokens,
+            lowRam = lowRamPolicy.enabled,
+            items = AppSortOrder.entries.map { order ->
+                DrawerActionItem(
+                    title = order.displayName,
+                    icon = TvIconKind.SORT,
+                    selected = order == current
+                ) {
+                    prefs.setSortOrder(order)
+                    filterAndDisplayApps()
                 }
             }
-            .show()
+        )
     }
 
-    private fun showAppActionsDialog(entry: AppEntry) {
+    private fun showQuickSettingsDrawer() {
+        val mem = LowRamMonitor.readSnapshot(this)
+        val net = DeviceInfoProvider.readNetworkSummary(this)
+        drawerHost.showDrawer(
+            title = "Shibma Quick Settings",
+            subtitle = "$net · ${mem.availableRamMb}/${mem.totalRamMb} MB Free RAM",
+            tokens = tokens,
+            lowRam = lowRamPolicy.enabled,
+            items = listOf(
+                DrawerActionItem("Shibma Theme Studio", "Themes, 12 Liquid Glass optics sliders, wallpapers & backup", TvIconKind.STUDIO) {
+                    launchWithPinIfNeeded { startActivity(Intent(this, ThemeStudioActivity::class.java)) }
+                },
+                DrawerActionItem("Shibma Store", "Curated TV catalogue, repos, SHA-256 & USB APKs", TvIconKind.STORE) {
+                    startActivity(Intent(this, ShibmaStoreActivity::class.java))
+                },
+                DrawerActionItem("Application Manager", "Versions, APK size, hide/restore, lock & uninstall", TvIconKind.APPS_GRID) {
+                    launchWithPinIfNeeded { startActivity(Intent(this, AppManagerActivity::class.java)) }
+                },
+                DrawerActionItem("Device Centre", "RAM, USB mounts, local IP, diagnostics & telemetry", TvIconKind.DEVICE) {
+                    startActivity(Intent(this, DeviceCentreActivity::class.java))
+                },
+                DrawerActionItem("Built-in File Manager", "Internal & USB storage, wallpapers & APK installs", TvIconKind.FILE_MANAGER) {
+                    startActivity(Intent(this, FileManagerActivity::class.java))
+                },
+                DrawerActionItem("Phone Companion (QR)", "Transfer APKs, wallpapers & backups over Wi-Fi", TvIconKind.PHONE_QR) {
+                    startActivity(Intent(this, PhoneCompanionActivity::class.java))
+                },
+                DrawerActionItem("Remote & Air Mouse", "Prism/Dot cursor settings & CARO UDP bridge", TvIconKind.REMOTE) {
+                    startActivity(Intent(this, InputSettingsActivity::class.java))
+                },
+                DrawerActionItem("Check for Shibma Updates", "Query GitHub Releases & verify release certificate", TvIconKind.UPDATE) {
+                    LauncherUpdateFlow.checkAndPrompt(this, manual = true)
+                },
+                DrawerActionItem("Screensaver / Ambient Mode", "Start digital clock & wallpaper mode now", TvIconKind.SCREENSAVER) {
+                    startActivity(Intent(this, ScreensaverActivity::class.java))
+                },
+                DrawerActionItem("Wi-Fi Settings", "Open system wireless settings", TvIconKind.WIFI) {
+                    runCatching { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                },
+                DrawerActionItem("Bluetooth Settings", "Manage paired remotes & audio devices", TvIconKind.BLUETOOTH) {
+                    runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                },
+                DrawerActionItem("Display & Resolution", "Open Android display preferences", TvIconKind.DISPLAY) {
+                    runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                },
+                DrawerActionItem("Open Stock OEM Launcher", "Switch directly to box's original launcher", TvIconKind.STOCK_HOME) {
+                    StockLauncherGuard.launchOriginalLauncher(this)
+                },
+                DrawerActionItem("Change Default Home App", "Restore stock launcher as Android Home", TvIconKind.STOCK_HOME) {
+                    StockLauncherGuard.openSystemHomeChooser(this)
+                }
+            )
+        )
+    }
+
+    private fun showAppActionsDrawer(entry: AppEntry) {
         val isPinned = prefs.getPinnedPackages().contains(entry.packageName)
         val isLocked = prefs.getLockedPackages().contains(entry.packageName)
-        val options = arrayListOf(
-            if (isPinned) "Unpin from Dock" else "Pin to Dock",
-            "Assign Custom Category",
-            "Rename App Label",
-            if (isLocked) "Unlock Parental PIN" else "Lock App with PIN",
-            "Hide from Launcher",
-            "Restore All Hidden Apps",
-            "Open App Manager",
-            "App Info",
-            "Open Stock Launcher"
-        )
-        if (!entry.isSystemApp) options.add("Uninstall User App")
 
-        AlertDialog.Builder(this)
-            .setTitle(entry.label)
-            .setItems(options.toTypedArray()) { _, which ->
-                when (options[which]) {
-                    "Unpin from Dock", "Pin to Dock" -> {
-                        prefs.togglePinnedPackage(entry.packageName)
-                        filterAndDisplayApps()
-                    }
-                    "Assign Custom Category" -> showAssignCategoryDialog(entry)
-                    "Rename App Label" -> showRenameLabelDialog(entry)
-                    "Unlock Parental PIN", "Lock App with PIN" -> {
-                        prefs.toggleLockedPackage(entry.packageName)
-                        filterAndDisplayApps()
-                    }
-                    "Hide from Launcher" -> {
-                        prefs.hidePackage(entry.packageName)
-                        reloadApps()
-                    }
-                    "Restore All Hidden Apps" -> {
-                        prefs.clearHiddenPackages()
-                        reloadApps()
-                    }
-                    "Open App Manager" -> startActivity(Intent(this, AppManagerActivity::class.java))
-                    "App Info" -> runCatching {
-                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(Uri.parse("package:${entry.packageName}")))
-                    }
-                    "Open Stock Launcher" -> StockLauncherGuard.launchOriginalLauncher(this)
-                    "Uninstall User App" -> runCatching {
+        val list = arrayListOf(
+            DrawerActionItem(if (isPinned) "Unpin from Favourites" else "Pin to Favourites Dock", "Quick access shelf on Home", TvIconKind.STAR, selected = isPinned) {
+                prefs.togglePinnedPackage(entry.packageName)
+                filterAndDisplayApps()
+            },
+            DrawerActionItem("Assign Custom Category", "Group into custom Home tabs", TvIconKind.APPS_GRID) {
+                showAssignCategoryPrompt(entry)
+            },
+            DrawerActionItem("Rename App Label", "Customize display title on Home", TvIconKind.STUDIO) {
+                showRenameLabelPrompt(entry)
+            },
+            DrawerActionItem(if (isLocked) "Remove Parental PIN Lock" else "Lock App with PIN", "Require PIN before launching", TvIconKind.LOCK, selected = isLocked) {
+                prefs.toggleLockedPackage(entry.packageName)
+                filterAndDisplayApps()
+            },
+            DrawerActionItem("Hide from Home Screen", "Can be restored anytime in App Manager", TvIconKind.DEVICE) {
+                prefs.hidePackage(entry.packageName)
+                reloadApps()
+            },
+            DrawerActionItem("Restore All Hidden Apps", "Unhide previously hidden apps", TvIconKind.CHECK) {
+                prefs.clearHiddenPackages()
+                reloadApps()
+            },
+            DrawerActionItem("Open App Manager", "Inspect all apps, sizes & system locks", TvIconKind.APPS_GRID) {
+                startActivity(Intent(this, AppManagerActivity::class.java))
+            },
+            DrawerActionItem("App Info & Storage", "Permissions, cache & force stop in Android Settings", TvIconKind.DEVICE) {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(Uri.parse("package:${entry.packageName}")))
+                }
+            },
+            DrawerActionItem("Open Stock Launcher", "Preserve OEM box environment", TvIconKind.STOCK_HOME) {
+                StockLauncherGuard.launchOriginalLauncher(this)
+            }
+        )
+        if (!entry.isSystemApp) {
+            list.add(
+                DrawerActionItem("Uninstall User App", "Removes third-party app safely", TvIconKind.UPDATE, destructive = true) {
+                    runCatching {
                         startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${entry.packageName}")))
                     }
                 }
-            }
-            .show()
+            )
+        }
+
+        drawerHost.showDrawer(
+            title = entry.label,
+            subtitle = "${entry.packageName} · v${entry.versionName.ifBlank { "?" }}",
+            tokens = tokens,
+            lowRam = lowRamPolicy.enabled,
+            items = list
+        )
     }
 
-    private fun showAssignCategoryDialog(entry: AppEntry) {
-        val et = EditText(this).apply {
-            hint = "Category name (e.g., Media, Games, IPTV)"
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Assign ${entry.label} to Category")
-            .setView(et)
-            .setPositiveButton("Assign") { _, _ ->
-                val cat = et.text.toString().trim()
-                if (cat.isNotBlank()) {
-                    prefs.assignPackageToCategory(entry.packageName, cat)
-                    rebuildCategoryChips()
-                }
+    private fun showAssignCategoryPrompt(entry: AppEntry) {
+        drawerHost.showTextPrompt(
+            title = "Assign Category",
+            message = "Enter a category tab name for ${entry.label}",
+            initialText = "",
+            hint = "e.g., Streaming, Media, Games",
+            tokens = tokens,
+            lowRam = lowRamPolicy.enabled,
+            positiveLabel = "Assign"
+        ) { raw ->
+            val cat = raw.trim()
+            if (cat.isNotBlank()) {
+                prefs.assignPackageToCategory(entry.packageName, cat)
+                rebuildCategoryChips()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
     }
 
-    private fun showRenameLabelDialog(entry: AppEntry) {
-        val et = EditText(this).apply {
-            setText(entry.label)
-            hint = "Leave empty to restore original name"
+    private fun showRenameLabelPrompt(entry: AppEntry) {
+        drawerHost.showTextPrompt(
+            title = "Rename Application",
+            message = "Leave blank to restore original app name",
+            initialText = entry.label,
+            hint = "Custom display label",
+            tokens = tokens,
+            lowRam = lowRamPolicy.enabled,
+            positiveLabel = "Save"
+        ) { raw ->
+            prefs.setCustomLabel(entry.packageName, raw)
+            reloadApps()
         }
-        AlertDialog.Builder(this)
-            .setTitle("Rename App Label")
-            .setView(et)
-            .setPositiveButton("Save") { _, _ ->
-                prefs.setCustomLabel(entry.packageName, et.text.toString())
-                reloadApps()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 }

@@ -1,5 +1,6 @@
 package com.shibma.launcher.core.design
 
+import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
@@ -32,6 +33,9 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
 
     private var tokens: ThemeTokens = ThemeEngine.resolve()
     private var wallpaperBitmap: Bitmap? = null
+    private var dynamicFocusAccent: Int? = null
+    private var activeGlowColor: Int = tokens.accentColor
+    private var focusColorAnimator: ValueAnimator? = null
     private var driftPhase = 0.25f
     private var driftAnimator: ValueAnimator? = null
 
@@ -44,9 +48,33 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
     fun applyTheme(newTokens: ThemeTokens, wallpaper: Bitmap? = null, lowRamMode: Boolean = false) {
         tokens = newTokens
         wallpaperBitmap = wallpaper
+        if (dynamicFocusAccent == null) activeGlowColor = newTokens.accentColor
         applyAdvancedGpuBlurIfEnabled(lowRamMode)
         updateDriftAnimation(lowRamMode)
         invalidate()
+    }
+
+    /**
+     * Smoothly shifts the primary ambient halo to match the currently focused app's brand color.
+     */
+    fun setReactiveFocusAccent(color: Int?, lowRamMode: Boolean) {
+        val target = color ?: tokens.accentColor
+        if (target == dynamicFocusAccent) return
+        dynamicFocusAccent = color
+        focusColorAnimator?.cancel()
+        if (lowRamMode || tokens.animationSpeed <= 0f) {
+            activeGlowColor = target
+            invalidate()
+            return
+        }
+        focusColorAnimator = ValueAnimator.ofObject(ArgbEvaluator(), activeGlowColor, target).apply {
+            duration = 320L
+            addUpdateListener { anim ->
+                activeGlowColor = anim.animatedValue as Int
+                invalidate()
+            }
+            start()
+        }
     }
 
     private fun applyAdvancedGpuBlurIfEnabled(lowRamMode: Boolean) {
@@ -99,6 +127,8 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         driftAnimator?.cancel()
         driftAnimator = null
+        focusColorAnimator?.cancel()
+        focusColorAnimator = null
         super.onDetachedFromWindow()
     }
 
@@ -163,9 +193,9 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
                 val c2y = h * (0.58f - 0.10f * driftPhase)
                 val c3x = w * (0.40f + 0.22f * driftPhase)
                 val c3y = h * 0.86f
-                drawOrb(canvas, c1x, c1y, w * 0.52f, ColorUtils.setAlphaComponent(tokens.accentColor, (96 * glow).toInt().coerceIn(0, 200)))
-                drawOrb(canvas, c2x, c2y, w * 0.56f, ColorUtils.setAlphaComponent(tokens.secondaryAccentColor, (82 * glow).toInt().coerceIn(0, 190)))
-                drawOrb(canvas, c3x, c3y, w * 0.44f, ColorUtils.setAlphaComponent(0xFF0EA5E9.toInt(), (66 * glow).toInt().coerceIn(0, 160)))
+                drawOrb(canvas, c1x, c1y, w * 0.56f, ColorUtils.setAlphaComponent(activeGlowColor, (108 * glow).toInt().coerceIn(0, 210)))
+                drawOrb(canvas, c2x, c2y, w * 0.58f, ColorUtils.setAlphaComponent(tokens.secondaryAccentColor, (86 * glow).toInt().coerceIn(0, 190)))
+                drawOrb(canvas, c3x, c3y, w * 0.48f, ColorUtils.setAlphaComponent(activeGlowColor, (68 * glow).toInt().coerceIn(0, 165)))
             }
         }
     }

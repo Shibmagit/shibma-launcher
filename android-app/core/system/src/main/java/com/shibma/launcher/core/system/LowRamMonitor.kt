@@ -4,10 +4,12 @@ import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.util.LruCache
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 data class MemorySnapshot(
     val totalRamMb: Long,
@@ -30,7 +32,9 @@ data class LowRamPolicy(
 object LowRamMonitor {
 
     private var iconCache: LruCache<String, Bitmap>? = null
+    private var bannerCache: LruCache<String, Bitmap>? = null
     private var currentCacheKb: Int = -1
+    private val brandColors = ConcurrentHashMap<String, Int>()
 
     fun readSnapshot(context: Context): MemorySnapshot {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -61,18 +65,18 @@ object LowRamMonitor {
         return if (lowRamMode) {
             LowRamPolicy(
                 enabled = true,
-                iconCacheSizeKb = 4096, // 4 MB strict icon ceiling on 1 GB RAM boxes
+                iconCacheSizeKb = 4096, // 4 MB strict icon/banner ceiling on 1 GB RAM boxes
                 maxIconPx = 96,
-                gridColumns = 5,
+                gridColumns = 4,
                 enableAnimations = false,
                 recyclerItemCacheSize = 2
             )
         } else {
             LowRamPolicy(
                 enabled = false,
-                iconCacheSizeKb = 12288,
+                iconCacheSizeKb = 14336,
                 maxIconPx = 128,
-                gridColumns = 6,
+                gridColumns = 5,
                 enableAnimations = true,
                 recyclerItemCacheSize = 6
             )
@@ -95,12 +99,34 @@ object LowRamMonitor {
     }
 
     @Synchronized
+    fun getOrCreateBannerCache(maxKb: Int): LruCache<String, Bitmap> {
+        val existing = bannerCache
+        if (existing != null && currentCacheKb == maxKb) {
+            return existing
+        }
+        existing?.evictAll()
+        val created = object : LruCache<String, Bitmap>((maxKb / 2).coerceAtLeast(2048)) {
+            override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+        }
+        bannerCache = created
+        return created
+    }
+
+    @Synchronized
     fun trimCaches(aggressive: Boolean) {
         if (aggressive) {
             iconCache?.evictAll()
+            bannerCache?.evictAll()
         } else {
             iconCache?.trimToSize((currentCacheKb / 2).coerceAtLeast(1024))
+            bannerCache?.trimToSize((currentCacheKb / 4).coerceAtLeast(512))
         }
+    }
+
+    fun getCachedBrandColor(packageName: String): Int? = brandColors[packageName]
+
+    fun cacheBrandColor(packageName: String, color: Int) {
+        brandColors[packageName] = color
     }
 
     fun toBoundedBitmap(drawable: Drawable, maxPx: Int): Bitmap {
@@ -116,6 +142,56 @@ object LowRamMonitor {
         drawable.setBounds(0, 0, canvas.width, canvas.height)
         drawable.draw(canvas)
         return out
+    }
+
+    fun toBoundedBannerBitmap(drawable: Drawable, maxW: Int, maxH: Int): Bitmap {
+        if (drawable is BitmapDrawable && drawable.bitmap != null) {
+            val bmp = drawable.bitmap
+            if (bmp.width <= maxW && bmp.height <= maxH) {
+                return bmp
+            }
+            return Bitmap.createScaledBitmap(bmp, maxW, maxH, true)
+        }
+        val out = Bitmap.createBitmap(maxW, maxH, Bitmap.Config.RGB_565)
+        val canvas = Canvas(out)
+        drawable.setBounds(0, 0, canvas.width, canvas.height)
+        drawable.draw(canvas)
+        return out
+    }
+
+    /**
+     * Picks the richest non-gray, non-dark brand color from a decoded app icon so widescreen
+     * non-TV cards get signature Projectivy-style gradient tiles & reactive ambient glow.
+     */
+    fun extractVibrantBrandColor(bmp: Bitmap): Int {
+        var bestScore = -1f
+        var bestColor = 0xFF38BDF8.toInt()
+        val hsv = FloatArray(3)
+        val stepX = (bmp.width / 8).coerceAtLeast(1)
+        val stepY = (bmp.height / 8).coerceAtLeast(1)
+        var x = 0
+        while (x < bmp.width) {
+            var y = 0
+            while (y < bmp.height) {
+                val p = bmp.getPixel(x, y)
+                val a = Color.alpha(p)
+                if (a > 180) {
+                    Color.colorToHSV(p, hsv)
+                    val sat = hsv[1]
+                    val value = hsv[2]
+                    if (value > 0.22f && value < 0.96f) {
+                        val score = sat * 2.2f + (if (sat > 0.35f) value else value * 0.4f)
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestColor = Color.rgb(Color.red(p), Color.green(p), Color.blue(p))
+                        }
+                    }
+                }
+                y += stepY
+            }
+            x += stepX
+        }
+        return bestColor
     }
 
     fun parseProcMemInfoKb(rawText: String, fieldName: String): Long? {

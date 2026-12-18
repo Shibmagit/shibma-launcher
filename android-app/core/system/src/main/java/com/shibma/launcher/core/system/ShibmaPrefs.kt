@@ -56,10 +56,10 @@ class ShibmaPrefs(context: Context) {
         prefs.edit().putString("home_layout", mode.name).apply()
     }
 
-    fun getGridColumns(): Int = prefs.getInt("grid_columns", 5).coerceIn(3, 8)
+    fun getGridColumns(): Int = prefs.getInt("grid_columns", 4).coerceIn(3, 6)
 
     fun setGridColumns(cols: Int) {
-        prefs.edit().putInt("grid_columns", cols.coerceIn(3, 8)).apply()
+        prefs.edit().putInt("grid_columns", cols.coerceIn(3, 6)).apply()
     }
 
     fun getIconSizeMode(): IconSizeMode =

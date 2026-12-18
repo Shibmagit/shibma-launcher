@@ -13,18 +13,15 @@ import android.graphics.SweepGradient
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.LinearInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import androidx.annotation.ColorInt
 
 /**
- * Optical Liquid Glass container built for Android 7.1.2+ (API 24+) TV boxes.
- *
- * Implements:
- * - Translucent tinted glass depth & thickness inner meniscus
- * - Optical rounded-corner light concentration & refraction illusion along edges
- * - Prismatic Red/Cyan/Blue/Violet chromatic dispersion sweep rim
- * - Fresnel focus-dependent edge brightening & subtle moving light streak
- * - Automatic Low RAM / static mode throttling
+ * Flagship Optical Liquid Glass container for TV & mobile:
+ * - At rest: calm, crisp smoked obsidian / frosted glass with subtle top-edge sheen (zero visual noise)
+ * - On focus / hover: smooth spring scale (1.065x), outer ambient bloom, high-contrast Fresnel glow,
+ *   prismatic spectral SweepGradient refraction rim, corner light concentration & optional moving glint
  */
 class LiquidGlassCardView @JvmOverloads constructor(
     context: Context,
@@ -34,22 +31,27 @@ class LiquidGlassCardView @JvmOverloads constructor(
 
     private var tokens: ThemeTokens = ThemeEngine.resolve()
     private var explicitCornerDp: Float? = null
-    private var strokeWidthPx: Float = dp(1.5f)
+    private var tintOverrideColor: Int? = null
+    private var alwaysShowPrismaticRim = false
     private var sweepPhase: Float = 0f
 
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val tintOverlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val restRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val focusOuterAuraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val cornerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val prismRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val focusGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val clipPath = Path()
 
     private val boundsRect = RectF()
     private val innerRimRect = RectF()
+    private val outerAuraRect = RectF()
     private val sweepBandRect = RectF()
     private var animateFocusScale = true
     private var streakAnimator: ValueAnimator? = null
+    private val overshoot = OvershootInterpolator(1.4f)
 
     init {
         setWillNotDraw(false)
@@ -66,6 +68,17 @@ class LiquidGlassCardView @JvmOverloads constructor(
 
     fun setCornerRadiusDp(radiusDp: Float) {
         explicitCornerDp = radiusDp
+        invalidate()
+    }
+
+    fun setBrandTintColor(@ColorInt color: Int?) {
+        tintOverrideColor = color
+        rebuildShaders(width, height)
+        invalidate()
+    }
+
+    fun setAlwaysHighlightGlass(alwaysShow: Boolean) {
+        alwaysShowPrismaticRim = alwaysShow
         invalidate()
     }
 
@@ -96,13 +109,20 @@ class LiquidGlassCardView @JvmOverloads constructor(
     override fun drawableStateChanged() {
         super.drawableStateChanged()
         val focusedNow = isFocused || hasFocus()
+        elevation = if (focusedNow) dp(12f) else dp(2f)
         if (animateFocusScale) {
-            val target = if (focusedNow) 1.045f else 1.0f
-            animate().scaleX(target).scaleY(target).setDuration((140f / tokens.animationSpeed.coerceAtLeast(0.5f)).toLong()).start()
+            val target = if (focusedNow) 1.06f else 1.0f
+            animate()
+                .scaleX(target)
+                .scaleY(target)
+                .setInterpolator(if (focusedNow) overshoot else null)
+                .setDuration((165f / tokens.animationSpeed.coerceAtLeast(0.5f)).toLong())
+                .start()
         } else {
             scaleX = 1f
             scaleY = 1f
         }
+        updateHighlightAnimation(lowRamMode = tokens.glass.highlightSpeed <= 0f)
         invalidate()
     }
 
@@ -113,7 +133,7 @@ class LiquidGlassCardView @JvmOverloads constructor(
             visibility == View.VISIBLE &&
             g.highlightSpeed > 0.05f &&
             g.reflectionIntensity > 0.15f &&
-            isFocused
+            (isFocused || hasFocus())
 
         if (!shouldSweep) {
             stopStreakAnimator()
@@ -121,7 +141,7 @@ class LiquidGlassCardView @JvmOverloads constructor(
         }
         if (streakAnimator?.isRunning == true) return
         streakAnimator = ValueAnimator.ofFloat(-0.35f, 1.35f).apply {
-            duration = (2400f / g.highlightSpeed.coerceIn(0.3f, 2f)).toLong()
+            duration = (2200f / g.highlightSpeed.coerceIn(0.3f, 2f)).toLong()
             repeatCount = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
             addUpdateListener { anim ->
@@ -146,10 +166,30 @@ class LiquidGlassCardView @JvmOverloads constructor(
     private fun rebuildShaders(w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
         val g = tokens.glass
+        val primaryAccent = tintOverrideColor ?: tokens.accentColor
 
-        val topAlpha = (84 * g.reflectionIntensity).toInt().coerceIn(0, 255)
-        val midAlpha = (24 * g.glassThickness).toInt().coerceIn(0, 140)
-        val bottomAlpha = (36 * g.ambientGlow).toInt().coerceIn(0, 200)
+        val brandTint = tintOverrideColor
+        if (brandTint != null) {
+            tintOverlayPaint.shader = LinearGradient(
+                0f,
+                0f,
+                w.toFloat(),
+                h.toFloat(),
+                intArrayOf(
+                    withAlpha(brandTint, if (tokens.isDark) 78 else 48),
+                    withAlpha(tokens.secondaryAccentColor, if (tokens.isDark) 36 else 22),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        } else {
+            tintOverlayPaint.shader = null
+        }
+
+        val topAlpha = (74 * g.reflectionIntensity).toInt().coerceIn(0, 220)
+        val midAlpha = (20 * g.glassThickness).toInt().coerceIn(0, 120)
+        val bottomAlpha = (32 * g.ambientGlow).toInt().coerceIn(0, 180)
         sheenPaint.shader = LinearGradient(
             0f,
             0f,
@@ -159,57 +199,66 @@ class LiquidGlassCardView @JvmOverloads constructor(
                 Color.argb(topAlpha, 255, 255, 255),
                 Color.argb(midAlpha, 255, 255, 255),
                 Color.TRANSPARENT,
-                withAlpha(tokens.secondaryAccentColor, bottomAlpha)
+                withAlpha(primaryAccent, bottomAlpha)
             ),
             floatArrayOf(0f, 0.16f, 0.52f, 1f),
             Shader.TileMode.CLAMP
         )
 
-        val dispAlpha = (225 * g.edgeBrightness).toInt().coerceIn(28, 255)
-        val cornerBoost = g.cornerIllumination.coerceIn(0.2f, 1.5f)
-        val whiteCorner = withAlpha(Color.WHITE, (dispAlpha * 0.92f * cornerBoost).toInt().coerceIn(40, 255))
-        val prismColors = if (g.chromaticDispersion >= 0.40f) {
+        // Subtle calm hairline rim when unfocused so UI remains clean and uncluttered
+        restRimPaint.strokeWidth = dp(1.0f) * g.glassThickness.coerceIn(0.6f, 1.5f)
+        restRimPaint.shader = LinearGradient(
+            0f,
+            0f,
+            0f,
+            h.toFloat(),
+            intArrayOf(
+                Color.argb(if (tokens.isDark) 82 else 190, 255, 255, 255),
+                Color.argb(if (tokens.isDark) 24 else 55, 255, 255, 255),
+                Color.argb(if (tokens.isDark) 42 else 90, 255, 255, 255)
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+
+        // Rich prismatic edge dispersion & corner refraction shown on focus or featured glass panels
+        val dispAlpha = (240 * g.edgeBrightness).toInt().coerceIn(45, 255)
+        val cornerBoost = g.cornerIllumination.coerceIn(0.3f, 1.5f)
+        val whiteCorner = withAlpha(Color.WHITE, (dispAlpha * 0.96f * cornerBoost).toInt().coerceIn(60, 255))
+        val prismColors = if (g.chromaticDispersion >= 0.35f) {
             intArrayOf(
                 withAlpha(0xFF38BDF8.toInt(), dispAlpha),
                 whiteCorner,
-                withAlpha(0xFFF43F5E.toInt(), (dispAlpha * 0.72f * g.chromaticDispersion.coerceAtMost(1.4f)).toInt()),
-                withAlpha(0xFFA855F7.toInt(), (dispAlpha * 0.90f * g.chromaticDispersion.coerceAtMost(1.4f)).toInt()),
+                withAlpha(0xFFF43F5E.toInt(), (dispAlpha * 0.78f * g.chromaticDispersion.coerceAtMost(1.4f)).toInt()),
+                withAlpha(0xFFA855F7.toInt(), (dispAlpha * 0.92f * g.chromaticDispersion.coerceAtMost(1.4f)).toInt()),
                 whiteCorner,
-                withAlpha(0xFF2563EB.toInt(), dispAlpha),
+                withAlpha(primaryAccent, dispAlpha),
                 withAlpha(0xFF38BDF8.toInt(), dispAlpha)
             )
         } else {
-            intArrayOf(
-                withAlpha(tokens.accentColor, dispAlpha),
-                whiteCorner,
-                withAlpha(tokens.accentColor, dispAlpha)
-            )
+            intArrayOf(whiteCorner, withAlpha(primaryAccent, dispAlpha), whiteCorner)
         }
 
-        rimPaint.shader = SweepGradient(w * 0.5f, h * 0.5f, prismColors, null)
-        rimPaint.strokeWidth = strokeWidthPx * g.glassThickness.coerceIn(0.6f, 1.9f)
+        prismRimPaint.shader = SweepGradient(w * 0.5f, h * 0.5f, prismColors, null)
+        prismRimPaint.strokeWidth = dp(tokens.focusBorderWidthDp.coerceAtLeast(2.0f)) * g.glassThickness.coerceIn(0.75f, 1.45f)
 
-        // Concentrates refractive inner light arc along top-left & bottom-right corners
-        cornerGlowPaint.strokeWidth = dp(2.0f) * g.glassThickness.coerceIn(0.7f, 1.6f)
+        cornerGlowPaint.strokeWidth = dp(2.2f) * g.glassThickness.coerceIn(0.7f, 1.5f)
         cornerGlowPaint.shader = LinearGradient(
             0f,
             0f,
             w.toFloat(),
             h.toFloat(),
             intArrayOf(
-                withAlpha(Color.WHITE, (170 * g.cornerIllumination * g.refractionIntensity.coerceAtMost(1.4f)).toInt().coerceIn(0, 255)),
+                withAlpha(Color.WHITE, (195 * g.cornerIllumination * g.refractionIntensity.coerceAtMost(1.4f)).toInt().coerceIn(0, 255)),
                 Color.TRANSPARENT,
-                withAlpha(tokens.accentColor, (150 * g.cornerIllumination * g.fresnelIntensity.coerceAtMost(1.4f)).toInt().coerceIn(0, 255))
+                withAlpha(primaryAccent, (175 * g.cornerIllumination * g.fresnelIntensity.coerceAtMost(1.4f)).toInt().coerceIn(0, 255))
             ),
             floatArrayOf(0f, 0.48f, 1f),
             Shader.TileMode.CLAMP
         )
 
-        focusGlowPaint.strokeWidth = dp(tokens.focusBorderWidthDp)
-        focusGlowPaint.color = withAlpha(
-            tokens.accentColor,
-            (235 * g.fresnelIntensity).toInt().coerceIn(50, 255)
-        )
+        focusOuterAuraPaint.strokeWidth = dp(5.5f)
+        focusOuterAuraPaint.color = withAlpha(primaryAccent, (75 * g.fresnelIntensity).toInt().coerceIn(20, 120))
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -219,16 +268,18 @@ class LiquidGlassCardView @JvmOverloads constructor(
         }
         val focusedNow = isFocused || hasFocus()
         val r = resolvedCornerPx()
-        val halfStroke = rimPaint.strokeWidth * 0.5f
+        val halfStroke = restRimPaint.strokeWidth * 0.5f
         boundsRect.set(halfStroke, halfStroke, width - halfStroke, height - halfStroke)
         val inset = dp(2.2f)
         innerRimRect.set(inset, inset, width - inset, height - inset)
 
         bodyPaint.color = if (focusedNow) tokens.focusedSurfaceColor else tokens.surfaceColor
         canvas.drawRoundRect(boundsRect, r, r, bodyPaint)
+        if (tintOverlayPaint.shader != null) {
+            canvas.drawRoundRect(boundsRect, r, r, tintOverlayPaint)
+        }
         canvas.drawRoundRect(boundsRect, r, r, sheenPaint)
 
-        // Animated light sweep clipped inside the glass silhouette when focused
         if (focusedNow && streakAnimator?.isRunning == true) {
             clipPath.reset()
             clipPath.addRoundRect(boundsRect, r, r, Path.Direction.CW)
@@ -244,7 +295,7 @@ class LiquidGlassCardView @JvmOverloads constructor(
                 height.toFloat(),
                 intArrayOf(
                     Color.TRANSPARENT,
-                    Color.argb((65 * tokens.glass.reflectionIntensity).toInt().coerceIn(0, 180), 255, 255, 255),
+                    Color.argb((78 * tokens.glass.reflectionIntensity).toInt().coerceIn(0, 180), 255, 255, 255),
                     Color.TRANSPARENT
                 ),
                 null,
@@ -254,12 +305,16 @@ class LiquidGlassCardView @JvmOverloads constructor(
             canvas.restore()
         }
 
-        val innerCorner = (r - dp(1.5f)).coerceAtLeast(2f)
-        canvas.drawRoundRect(innerRimRect, innerCorner, innerCorner, cornerGlowPaint)
-        canvas.drawRoundRect(boundsRect, r, r, rimPaint)
-
-        if (focusedNow) {
-            canvas.drawRoundRect(innerRimRect, innerCorner, innerCorner, focusGlowPaint)
+        if (focusedNow || alwaysShowPrismaticRim) {
+            val innerCorner = (r - dp(1.5f)).coerceAtLeast(2f)
+            if (focusedNow) {
+                outerAuraRect.set(dp(1f), dp(1f), width - dp(1f), height - dp(1f))
+                canvas.drawRoundRect(outerAuraRect, r, r, focusOuterAuraPaint)
+            }
+            canvas.drawRoundRect(innerRimRect, innerCorner, innerCorner, cornerGlowPaint)
+            canvas.drawRoundRect(boundsRect, r, r, prismRimPaint)
+        } else {
+            canvas.drawRoundRect(boundsRect, r, r, restRimPaint)
         }
         super.onDraw(canvas)
     }
