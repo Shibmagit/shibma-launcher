@@ -216,6 +216,12 @@ class ShibmaPrefs(context: Context) {
     fun getScreensaverDelayMinutes(): Int = prefs.getInt("screensaver_delay_min", 0)
     fun setScreensaverDelayMinutes(mins: Int) = prefs.edit().putInt("screensaver_delay_min", mins.coerceAtLeast(0)).apply()
 
+    // In-launcher self-updater settings
+    fun isAutoUpdateCheckEnabled(): Boolean = prefs.getBoolean("auto_update_check", true)
+    fun setAutoUpdateCheckEnabled(v: Boolean) = prefs.edit().putBoolean("auto_update_check", v).apply()
+    fun getLastDismissedUpdateTag(): String = prefs.getString("dismissed_update_tag", "") ?: ""
+    fun setLastDismissedUpdateTag(tag: String) = prefs.edit().putString("dismissed_update_tag", tag).apply()
+
     // Store trusted repository URL
     fun getStoreRepoUrls(): Set<String> = prefs.getStringSet("store_repo_urls", emptySet())?.toSet() ?: emptySet()
     fun addStoreRepoUrl(url: String) = prefs.edit().putStringSet("store_repo_urls", getStoreRepoUrls() + url.trim()).apply()

@@ -12,9 +12,9 @@ All notable changes to **Shibma Launcher** are documented in this file.
   - 6 themes (`Shibma Liquid Glass`, `Shibma Minimal`, `Google TV Inspired`, `Apple TV Inspired`, `Cyberpunk`, `AMOLED Dark`), Light/Dark modes, custom HEX/RGB accent picker, icon shapes, font styles, downsampled custom wallpapers & adaptive wallpaper color extraction.
   - All 12 optical Glass customization sliders (`Transparency`, `Blur Radius`, `Refraction`, `Chromatic Dispersion`, `Edge Brightness`, `Reflection`, `Fresnel Glow`, `Glass Thickness`, `Ambient Glow`, `Highlight Sweep Speed`, `Corner Illumination`, `Profile Mode: Auto / Legacy 7.1.2 / Advanced Android 12+ GPU`).
   - Full JSON Theme Export/Import and complete Launcher Configuration Backup/Restore.
-- **Shibma Store (`:feature:store`):**
-  - TV-filtered curated catalogue + custom trusted JSON repository loader, live search, category/update/favourite filters, ABI & `minSdk` compatibility badges.
-  - HTTP APK download manager with live progress, SHA-256 & signing-certificate fingerprint verification, permission preview before install, Unknown Sources check, and USB/Downloads `.apk` scanner (strictly requiring explicit user approval).
+- **Shibma Store (`:feature:store`) & Direct Self-Updater (`SelfUpdateChecker`):**
+  - TV-filtered curated catalogue + custom trusted JSON repository loader, live GitHub Releases sync, search, category/update/favourite filters, ABI & `minSdk` compatibility badges.
+  - HTTP APK download manager with live progress, SHA-256 + signing-certificate fingerprint verification, permission preview before install, Unknown Sources check, USB/Downloads `.apk` scanner, and built-in **Check for Shibma Updates** (auto check + Quick Settings + Device Centre) verifying signing certificate consistency before invoking Android's in-place upgrade prompt.
 - **Device Centre, File Manager & Phone Companion (`:feature:devicentre`):**
   - Expanded hardware, RAM, internal + USB mount storage, local IPv4, ADB flag, DNS check & input-device diagnostics alongside OEM Stock Launcher / Default Home recovery tools.
   - Native D-pad `FileManagerActivity` (Internal & USB browsing, APK verification/install, Set as Wallpaper, copy/rename/delete).

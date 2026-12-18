@@ -17,9 +17,11 @@ import com.shibma.launcher.core.design.ThemeTokens
 import com.shibma.launcher.core.system.AppDiscoveryRepository
 import com.shibma.launcher.core.system.DeviceInfoProvider
 import com.shibma.launcher.core.system.LowRamMonitor
+import com.shibma.launcher.core.system.SelfUpdateChecker
 import com.shibma.launcher.core.system.ShibmaPrefs
 import com.shibma.launcher.core.system.StockLauncherGuard
 import com.shibma.launcher.feature.remote.InputSettingsActivity
+import com.shibma.launcher.feature.store.LauncherUpdateFlow
 import java.net.InetAddress
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -105,7 +107,7 @@ class DeviceCentreActivity : AppCompatActivity() {
         content.addView(row1)
 
         // Row 2: Utilities & Diagnostics
-        val row2 = makeRow(0)
+        val row2 = makeRow(dp(10))
         row2.addView(buildActionCard(tokens, lowRam, "Built-in File Manager", dp(8)) {
             startActivity(Intent(this, FileManagerActivity::class.java))
         })
@@ -119,6 +121,13 @@ class DeviceCentreActivity : AppCompatActivity() {
             runNetworkDiagnostics()
         })
         content.addView(row2)
+
+        // Row 3: Self-Updater
+        val row3 = makeRow(0)
+        row3.addView(buildActionCard(tokens, lowRam, "Check for Shibma Launcher Updates (GitHub Releases)", 0) {
+            LauncherUpdateFlow.checkAndPrompt(this, manual = true)
+        })
+        content.addView(row3)
 
         scroll.addView(content)
         rootFrame.addView(scroll)
@@ -155,6 +164,9 @@ class DeviceCentreActivity : AppCompatActivity() {
             appendLine("External / USB Volumes: $usbSummary")
             appendLine("Network: ${telemetry.networkSummary} • Local IP: ${telemetry.localIpAddress} • Uptime: ${telemetry.uptimeMinutes} min")
             appendLine("ADB Debugging Setting: ${if (telemetry.adbDebuggingEnabled) "ON" else "OFF"} (Standard read)")
+            val appVer = SelfUpdateChecker.getInstalledVersionName(this@DeviceCentreActivity)
+            val certFp = SelfUpdateChecker.installedSigningCertSha256(this@DeviceCentreActivity)?.take(20) ?: "?"
+            appendLine("Shibma Build: v$appVer • Signing Cert SHA-256: $certFp…")
             appendLine("OEM / Alternate Home Apps: ${otherHomes.joinToString { "${it.label} (${it.packageName})" }.ifBlank { "None" }}")
             appendLine("Input Devices: ${telemetry.inputDevices.joinToString(", ").ifBlank { "Virtual / Default" }}")
             if (netDiagNote != null) append("\nDiagnostics: $netDiagNote")

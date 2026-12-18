@@ -446,6 +446,10 @@ class ThemeStudioActivity : AppCompatActivity() {
         }
         col.addView(ssRow)
 
+        col.addView(makeToggle("Check for Shibma Updates Automatically", prefs.isAutoUpdateCheckEnabled()) { v ->
+            prefs.setAutoUpdateCheckEnabled(v)
+        })
+
         col.addView(makeChoiceButton(
             title = if (prefs.hasPinLock()) "Parental / App Lock PIN is ACTIVE (Tap to Change or Clear)" else "Set 4-Digit Security PIN Lock",
             highlight = prefs.hasPinLock()

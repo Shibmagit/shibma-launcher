@@ -1,5 +1,7 @@
 package com.shibma.launcher.feature.store
 
+import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -7,13 +9,19 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import android.widget.ProgressBar
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.shibma.launcher.core.system.DeviceInfoProvider
+import com.shibma.launcher.core.system.ReleaseInfo
+import com.shibma.launcher.core.system.SelfUpdateChecker
+import com.shibma.launcher.core.system.ShibmaPrefs
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.Executors
 
 data class ApkVerificationReport(
     val file: File,
@@ -23,6 +31,7 @@ data class ApkVerificationReport(
     val sha256Hex: String,
     val sha256Matched: Boolean?,
     val signatureCertSha256: String,
+    val signatureCertSha256Full: String,
     val permissions: List<String>,
     val sizeMb: Float
 )
@@ -108,11 +117,12 @@ object ApkVerificationAndInstaller {
         } else {
             pkgInfo.signatures?.firstOrNull()?.toByteArray()
         }
-        val certSha = if (certBytes != null) {
-            MessageDigest.getInstance("SHA-256").digest(certBytes).joinToString("") { "%02X".format(it) }.take(24) + "…"
+        val certShaFull = if (certBytes != null) {
+            MessageDigest.getInstance("SHA-256").digest(certBytes).joinToString("") { "%02X".format(it) }
         } else {
-            "Unavailable"
+            ""
         }
+        val certShaShort = if (certShaFull.isNotBlank()) certShaFull.take(24) + "…" else "Unavailable"
 
         val perms = pkgInfo.requestedPermissions?.toList() ?: emptyList()
         val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo.longVersionCode else pkgInfo.versionCode.toLong()
@@ -123,7 +133,8 @@ object ApkVerificationAndInstaller {
             versionCode = vCode,
             sha256Hex = sha256,
             sha256Matched = matched,
-            signatureCertSha256 = certSha,
+            signatureCertSha256 = certShaShort,
+            signatureCertSha256Full = certShaFull,
             permissions = perms,
             sizeMb = apkFile.length() / (1024f * 1024f)
         )
@@ -194,5 +205,134 @@ object ApkVerificationAndInstaller {
             }
         }
         return md.digest().joinToString("") { "%02x".format(it) }
+    }
+}
+
+/**
+ * Shared TV-friendly in-launcher self-update check, signing-certificate verification,
+ * and one-click download + install dialog flow.
+ */
+object LauncherUpdateFlow {
+
+    private val downloadExecutor = Executors.newSingleThreadExecutor()
+
+    fun checkAndPrompt(activity: Activity, manual: Boolean) {
+        val prefs = ShibmaPrefs(activity)
+        if (!manual && !prefs.isAutoUpdateCheckEnabled()) return
+        if (manual) {
+            Toast.makeText(activity, "Checking GitHub Releases for Shibma updates…", Toast.LENGTH_SHORT).show()
+        }
+
+        SelfUpdateChecker.checkLatestReleaseAsync(activity) { info ->
+            activity.runOnUiThread {
+                if (activity.isFinishing) return@runOnUiThread
+                if (info == null) {
+                    if (manual) {
+                        Toast.makeText(activity, "No published GitHub Release found yet or offline.", Toast.LENGTH_LONG).show()
+                    }
+                    return@runOnUiThread
+                }
+                if (!info.isNewer) {
+                    if (manual) {
+                        Toast.makeText(
+                            activity,
+                            "Shibma Launcher is up to date (v${info.currentVersion}, latest ${info.latestTag}).",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    return@runOnUiThread
+                }
+                if (!manual && info.latestTag == prefs.getLastDismissedUpdateTag()) {
+                    return@runOnUiThread
+                }
+                showUpdateAvailableDialog(activity, prefs, info)
+            }
+        }
+    }
+
+    private fun showUpdateAvailableDialog(activity: Activity, prefs: ShibmaPrefs, info: ReleaseInfo) {
+        val notes = info.notes.ifBlank { "New improvements & fixes available on GitHub Releases." }
+        val message = "Installed: v${info.currentVersion}\nAvailable: ${info.latestTag}\n\n$notes"
+
+        AlertDialog.Builder(activity)
+            .setTitle("Shibma Update Available (${info.latestTag})")
+            .setMessage(message)
+            .setPositiveButton("Download & Update") { _, _ ->
+                val url = info.apkDownloadUrl
+                if (!url.isNullOrBlank()) {
+                    downloadAndInstallSelfUpdate(activity, info.latestTag, url)
+                } else {
+                    runCatching {
+                        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.releaseUrl)))
+                    }
+                }
+            }
+            .setNeutralButton("Skip ${info.latestTag}") { _, _ ->
+                prefs.setLastDismissedUpdateTag(info.latestTag)
+            }
+            .setNegativeButton("Later", null)
+            .show()
+    }
+
+    private fun downloadAndInstallSelfUpdate(activity: Activity, tag: String, apkUrl: String) {
+        val bar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            setPadding(40, 24, 40, 8)
+        }
+        val dlg = AlertDialog.Builder(activity)
+            .setTitle("Downloading Shibma $tag…")
+            .setView(bar)
+            .setCancelable(false)
+            .show()
+
+        downloadExecutor.execute {
+            val outcome = runCatching {
+                val file = ApkVerificationAndInstaller.downloadApk(activity, apkUrl, "Shibma-Launcher-$tag.apk") { pct ->
+                    activity.runOnUiThread { bar.progress = pct }
+                }
+                ApkVerificationAndInstaller.inspectApk(activity, file)
+            }
+            activity.runOnUiThread {
+                dlg.dismiss()
+                if (activity.isFinishing) return@runOnUiThread
+                outcome.onSuccess { report ->
+                    if (report == null) {
+                        Toast.makeText(activity, "Invalid update APK downloaded", Toast.LENGTH_LONG).show()
+                        return@onSuccess
+                    }
+                    val installedCert = SelfUpdateChecker.installedSigningCertSha256(activity)
+                    val certMatches = installedCert.isNullOrBlank() ||
+                        report.signatureCertSha256Full.isBlank() ||
+                        installedCert.equals(report.signatureCertSha256Full, ignoreCase = true)
+
+                    if (!certMatches) {
+                        AlertDialog.Builder(activity)
+                            .setTitle("Signing Certificate Mismatch")
+                            .setMessage(
+                                "The downloaded APK has a different signing certificate than your currently installed Shibma Launcher.\n\n" +
+                                    "Installed Cert: ${installedCert?.take(20)}…\n" +
+                                    "Update Cert: ${report.signatureCertSha256}\n\n" +
+                                    "Android will block an in-place upgrade unless both APKs use the same release keystore. Back up settings first if you uninstall the old build."
+                            )
+                            .setPositiveButton("Try Install Anyway") { _, _ -> launchInstallerSafely(activity, report.file) }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    } else {
+                        launchInstallerSafely(activity, report.file)
+                    }
+                }.onFailure { err ->
+                    Toast.makeText(activity, "Update download failed: ${err.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun launchInstallerSafely(activity: Activity, apkFile: File) {
+        if (!ApkVerificationAndInstaller.canRequestPackageInstalls(activity)) {
+            Toast.makeText(activity, "Enable Install Unknown Apps for Shibma Launcher first", Toast.LENGTH_LONG).show()
+            ApkVerificationAndInstaller.launchUnknownSourcesSettings(activity)
+        } else {
+            ApkVerificationAndInstaller.promptSystemInstall(activity, apkFile)
+        }
     }
 }

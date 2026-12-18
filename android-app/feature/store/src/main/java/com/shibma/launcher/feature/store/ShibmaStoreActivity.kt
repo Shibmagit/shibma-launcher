@@ -22,6 +22,7 @@ import com.shibma.launcher.core.design.LiquidGlassCardView
 import com.shibma.launcher.core.design.ThemeEngine
 import com.shibma.launcher.core.design.ThemeTokens
 import com.shibma.launcher.core.system.LowRamMonitor
+import com.shibma.launcher.core.system.SelfUpdateChecker
 import com.shibma.launcher.core.system.ShibmaPrefs
 import java.io.File
 import java.util.Locale
@@ -158,10 +159,33 @@ class ShibmaStoreActivity : AppCompatActivity() {
 
     private fun refreshCustomRepos() {
         val urls = prefs.getStoreRepoUrls()
-        if (urls.isEmpty()) return
-        statusView.text = "Syncing ${urls.size} trusted repository..."
+        statusView.text = "Syncing Shibma releases & ${urls.size} trusted repo(s)…"
         ioExecutor.execute {
             val loaded = ArrayList<StoreAppListing>(ShibmaStoreCatalogue.DEFAULT_LISTINGS)
+            // Enrich Shibma Launcher & CARO TV Remote with live GitHub Release versions
+            val selfRel = SelfUpdateChecker.fetchLatestReleaseSync("0.0.0", "Shibmagit/shibma-launcher")
+            if (selfRel != null) {
+                val idx = loaded.indexOfFirst { it.id == "shibma-launcher" }
+                if (idx >= 0) {
+                    val cur = loaded[idx]
+                    loaded[idx] = cur.copy(
+                        versionName = selfRel.latestTag,
+                        versionCode = if (selfRel.isNewer) maxOf(cur.versionCode, 999L) else cur.versionCode,
+                        downloadUrl = selfRel.apkDownloadUrl ?: cur.downloadUrl
+                    )
+                }
+            }
+            val remoteRel = SelfUpdateChecker.fetchLatestReleaseSync("0.0.0", "Shibmagit/caro-tv-remote")
+            if (remoteRel != null) {
+                val idx = loaded.indexOfFirst { it.id == "caro-tv-remote" }
+                if (idx >= 0) {
+                    val cur = loaded[idx]
+                    loaded[idx] = cur.copy(
+                        versionName = remoteRel.latestTag,
+                        downloadUrl = remoteRel.apkDownloadUrl ?: cur.downloadUrl
+                    )
+                }
+            }
             urls.forEach { url ->
                 runCatching { ShibmaStoreCatalogue.fetchJsonRepo(url) }.getOrNull()?.let { entries ->
                     loaded.addAll(entries)
@@ -170,7 +194,7 @@ class ShibmaStoreActivity : AppCompatActivity() {
             runOnUiThread {
                 allListings.clear()
                 allListings.addAll(loaded.distinctBy { it.id })
-                statusView.text = "Loaded ${allListings.size} catalogue entries • Local security checks active"
+                statusView.text = "Loaded ${allListings.size} catalogue entries • Live GitHub sync complete"
                 renderCatalogue()
             }
         }

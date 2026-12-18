@@ -52,6 +52,7 @@ import com.shibma.launcher.feature.remote.InputSettingsActivity
 import com.shibma.launcher.feature.remote.PointerConfig
 import com.shibma.launcher.feature.remote.PointerTheme
 import com.shibma.launcher.feature.remote.ShibmaAirMouseAccessibilityService
+import com.shibma.launcher.feature.store.LauncherUpdateFlow
 import com.shibma.launcher.feature.store.ShibmaStoreActivity
 import com.shibma.launcher.feature.studio.ThemeStudioActivity
 import java.util.Locale
@@ -116,6 +117,7 @@ class HomeActivity : AppCompatActivity() {
         buildUi()
         applyCurrentConfigurationToUi()
         reloadApps()
+        LauncherUpdateFlow.checkAndPrompt(this, manual = false)
     }
 
     override fun onResume() {
@@ -687,6 +689,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun showQuickSettingsDialog() {
         val options = arrayOf(
+            "Check for Shibma Updates",
             "Open Shibma Theme Studio",
             "Open Shibma Store",
             "Open Application Manager",
@@ -705,19 +708,20 @@ class HomeActivity : AppCompatActivity() {
             .setTitle("Shibma Quick Settings")
             .setItems(options) { _, idx ->
                 when (idx) {
-                    0 -> launchWithPinIfNeeded { startActivity(Intent(this, ThemeStudioActivity::class.java)) }
-                    1 -> startActivity(Intent(this, ShibmaStoreActivity::class.java))
-                    2 -> launchWithPinIfNeeded { startActivity(Intent(this, AppManagerActivity::class.java)) }
-                    3 -> startActivity(Intent(this, FileManagerActivity::class.java))
-                    4 -> startActivity(Intent(this, PhoneCompanionActivity::class.java))
-                    5 -> startActivity(Intent(this, InputSettingsActivity::class.java))
-                    6 -> startActivity(Intent(this, DeviceCentreActivity::class.java))
-                    7 -> startActivity(Intent(this, ScreensaverActivity::class.java))
-                    8 -> runCatching { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    9 -> runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    10 -> runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    11 -> StockLauncherGuard.launchOriginalLauncher(this)
-                    12 -> StockLauncherGuard.openSystemHomeChooser(this)
+                    0 -> LauncherUpdateFlow.checkAndPrompt(this, manual = true)
+                    1 -> launchWithPinIfNeeded { startActivity(Intent(this, ThemeStudioActivity::class.java)) }
+                    2 -> startActivity(Intent(this, ShibmaStoreActivity::class.java))
+                    3 -> launchWithPinIfNeeded { startActivity(Intent(this, AppManagerActivity::class.java)) }
+                    4 -> startActivity(Intent(this, FileManagerActivity::class.java))
+                    5 -> startActivity(Intent(this, PhoneCompanionActivity::class.java))
+                    6 -> startActivity(Intent(this, InputSettingsActivity::class.java))
+                    7 -> startActivity(Intent(this, DeviceCentreActivity::class.java))
+                    8 -> startActivity(Intent(this, ScreensaverActivity::class.java))
+                    9 -> runCatching { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    10 -> runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    11 -> runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    12 -> StockLauncherGuard.launchOriginalLauncher(this)
+                    13 -> StockLauncherGuard.openSystemHomeChooser(this)
                 }
             }
             .show()
