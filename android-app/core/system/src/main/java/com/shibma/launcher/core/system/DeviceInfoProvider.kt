@@ -126,7 +126,7 @@ object DeviceInfoProvider {
 
     fun readConnectedInputDevices(context: Context): List<String> {
         val im = context.getSystemService(Context.INPUT_SERVICE) as? InputManager ?: return emptyList()
-        return im.inputDeviceIds.mapNotNull { id ->
+        return im.inputDeviceIds.toList().mapNotNull { id ->
             val dev = im.getInputDevice(id) ?: return@mapNotNull null
             if (dev.isVirtual) return@mapNotNull null
             val kind = buildList {
