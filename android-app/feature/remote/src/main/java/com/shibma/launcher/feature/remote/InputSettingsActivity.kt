@@ -5,6 +5,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.provider.Settings
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -14,7 +15,9 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.shibma.launcher.core.design.LiquidGlassBackdropView
 import com.shibma.launcher.core.design.ThemeEngine
+import com.shibma.launcher.core.design.TvFocusGlideOverlay
 import com.shibma.launcher.core.design.TvGlassUi
+import com.shibma.launcher.core.design.TvHoverHitTester
 import com.shibma.launcher.core.design.TvIconKind
 import com.shibma.launcher.core.system.DeviceInfoProvider
 import com.shibma.launcher.core.system.LowRamMonitor
@@ -29,7 +32,10 @@ import com.shibma.launcher.core.system.ShibmaPrefs
 class InputSettingsActivity : AppCompatActivity() {
 
     private lateinit var prefs: ShibmaPrefs
+    private lateinit var rootFrame: FrameLayout
+    private lateinit var focusOverlay: TvFocusGlideOverlay
     private lateinit var testCursorOverlay: AirMouseOverlayView
+    private var hoveredView: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,7 +47,7 @@ class InputSettingsActivity : AppCompatActivity() {
         val d = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * d).toInt()
 
-        val rootFrame = FrameLayout(this)
+        rootFrame = FrameLayout(this)
         rootFrame.addView(LiquidGlassBackdropView(this).apply { applyTheme(tokens, lowRamMode = lowRam) })
 
         val scroll = ScrollView(this)
@@ -83,13 +89,14 @@ class InputSettingsActivity : AppCompatActivity() {
             TvGlassUi.makeToggleRow(
                 context = this,
                 title = "CARO TV Remote UDP Bridge (Port ${prefs.getCaroBridgePort()})",
-                subtitle = "Local receiver at $ip:${prefs.getCaroBridgePort()} (zero background cost when off)",
+                subtitle = "Local receiver at $ip:${prefs.getCaroBridgePort()} (works inside any app with Accessibility ON)",
                 initialChecked = prefs.isCaroBridgeEnabled(),
                 tokens = tokens,
                 lowRam = lowRam,
                 iconKind = TvIconKind.WIFI
             ) { checked ->
                 prefs.setCaroBridgeEnabled(checked)
+                ShibmaAirMouseAccessibilityService.instance?.syncConfig()
                 Toast.makeText(
                     this,
                     if (checked) "CARO Bridge enabled on $ip:${prefs.getCaroBridgePort()}" else "CARO Bridge paused",
@@ -105,13 +112,20 @@ class InputSettingsActivity : AppCompatActivity() {
                 bottomMargin = dp(10)
             }
         }
-        val activeStyle = prefs.getPointerStyle()
+        val styleButtons = ArrayList<Pair<PointerTheme, com.shibma.launcher.core.design.LiquidGlassCardView>>()
         PointerTheme.entries.forEach { st ->
-            styleRow.addView(TvGlassUi.makeIconPill(this, st.displayName, TvIconKind.REMOTE, tokens, lowRam, highlighted = activeStyle == st.name) {
+            lateinit var pill: com.shibma.launcher.core.design.LiquidGlassCardView
+            pill = TvGlassUi.makeIconPill(this, st.displayName, TvIconKind.REMOTE, tokens, lowRam, highlighted = prefs.getPointerStyle() == st.name) {
                 prefs.setPointerStyle(st.name)
+                styleButtons.forEach { (theme, btn) ->
+                    val on = theme == st
+                    btn.setBrandTintColor(if (on) tokens.accentColor else null)
+                    btn.setAlwaysHighlightGlass(on)
+                }
                 refreshPointerPreview()
-                recreate()
-            })
+            }
+            styleButtons.add(st to pill)
+            styleRow.addView(pill)
         }
         col.addView(styleRow)
 
@@ -139,8 +153,8 @@ class InputSettingsActivity : AppCompatActivity() {
         col.addView(
             TvGlassUi.makeActionRowCard(
                 context = this,
-                title = "System-Wide Accessibility Cursor: ${if (a11yRunning) "ACTIVE" else "Optional — Tap to Enable"}",
-                subtitle = "Detected inputs: ${connected.joinToString(", ").ifBlank { "TV Remote / Virtual" }}",
+                title = "Cross-App Global Air Mouse (Accessibility): ${if (a11yRunning) "ACTIVE" else "Tap to Enable"}",
+                subtitle = "Required to use CARO UDP Mouse inside YouTube, NetMirror & other apps · Inputs: ${connected.joinToString(", ").ifBlank { "TV Remote" }}",
                 iconKind = TvIconKind.CHECK,
                 selected = a11yRunning,
                 tokens = tokens,
@@ -166,7 +180,7 @@ class InputSettingsActivity : AppCompatActivity() {
 
         scroll.addView(col)
         rootFrame.addView(scroll)
-        TvGlassUi.attachFocusOverlay(rootFrame, tokens, prefs.isFocusGlideEnabled())
+        focusOverlay = TvGlassUi.attachFocusOverlay(rootFrame, tokens, prefs.isFocusGlideEnabled())
 
         testCursorOverlay = AirMouseOverlayView(this)
         refreshPointerPreview()
@@ -177,6 +191,12 @@ class InputSettingsActivity : AppCompatActivity() {
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
         if (::testCursorOverlay.isInitialized) testCursorOverlay.onGenericPointerMove(ev)
+        if (::focusOverlay.isInitialized && (ev.actionMasked == MotionEvent.ACTION_HOVER_MOVE || ev.actionMasked == MotionEvent.ACTION_HOVER_ENTER)) {
+            hoveredView = TvHoverHitTester.updateHoverAtWindowPos(rootFrame, ev.x, ev.y, focusOverlay, hoveredView)
+        } else if (::focusOverlay.isInitialized && ev.actionMasked == MotionEvent.ACTION_HOVER_EXIT) {
+            TvHoverHitTester.clearHover(focusOverlay, hoveredView)
+            hoveredView = null
+        }
         return super.dispatchGenericMotionEvent(ev)
     }
 
@@ -192,5 +212,6 @@ class InputSettingsActivity : AppCompatActivity() {
                 customColor = ThemeEngine.resolve(prefs.getThemeConfig()).accentColor
             )
         )
+        ShibmaAirMouseAccessibilityService.instance?.syncConfig()
     }
 }

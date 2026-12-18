@@ -54,11 +54,20 @@ class AppTileAdapter(
 ) : RecyclerView.Adapter<AppTileAdapter.TileViewHolder>() {
 
     private var items: List<AppEntry> = emptyList()
+    private var draggedPackage: String? = null
     private val iconExecutor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     fun submitList(newItems: List<AppEntry>) {
         items = newItems
+        notifyDataSetChanged()
+    }
+
+    fun currentItems(): List<AppEntry> = items
+
+    fun setDraggedPackage(pkg: String?) {
+        if (draggedPackage == pkg) return
+        draggedPackage = pkg
         notifyDataSetChanged()
     }
 
@@ -200,7 +209,9 @@ class AppTileAdapter(
     override fun onBindViewHolder(holder: TileViewHolder, position: Int) {
         val app = items[position]
         holder.boundPackage = app.packageName
+        holder.card.tag = app
         holder.card.applyTheme(tokens, lowRamMode)
+        holder.outerCol.alpha = if (draggedPackage == app.packageName) 0.42f else 1.0f
         holder.labelView.typeface = Typeface.create(tokens.fontTypeface, Typeface.NORMAL)
         holder.labelView.text = app.label
         holder.labelView.setTextColor(tokens.primaryTextColor)
@@ -227,20 +238,26 @@ class AppTileAdapter(
             onAppLongClick(app)
             true
         }
-        holder.card.setOnFocusChangeListener { _, hasFocus ->
-            holder.labelView.alpha = if (hasFocus) 1.0f else 0.80f
-            holder.labelView.typeface = Typeface.create(tokens.fontTypeface, if (hasFocus) Typeface.BOLD else Typeface.NORMAL)
+        val onHighlightChanged: (Boolean) -> Unit = { highlighted ->
+            holder.labelView.alpha = if (highlighted) 1.0f else 0.80f
+            holder.labelView.typeface = Typeface.create(tokens.fontTypeface, if (highlighted) Typeface.BOLD else Typeface.NORMAL)
             if (!tokens.reduceMotion && tokens.animationSpeed > 0f) {
                 holder.labelView.animate()
-                    .translationY(if (hasFocus) 3f else 0f)
+                    .translationY(if (highlighted) 3f else 0f)
                     .setDuration(140L)
                     .start()
             }
-            if (hasFocus) {
+            if (highlighted) {
                 val brand = LowRamMonitor.getCachedBrandColor(app.packageName) ?: tokens.accentColor
                 onAppFocused?.invoke(app, brand)
                 onAppFocusedWithVisual?.invoke(app, bannerCache.get(app.packageName), iconCache.get(app.packageName), brand)
             }
+        }
+        holder.card.onHoverChangedListener = { hovered ->
+            onHighlightChanged(hovered || holder.card.isFocused)
+        }
+        holder.card.setOnFocusChangeListener { _, hasFocus ->
+            onHighlightChanged(hasFocus || holder.card.isPointerHovered())
         }
 
         val cachedBanner = bannerCache.get(app.packageName)

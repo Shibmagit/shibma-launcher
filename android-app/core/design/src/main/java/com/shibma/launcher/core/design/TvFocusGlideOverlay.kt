@@ -40,6 +40,7 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
     private var travelProgress = 1f
 
     private var trackedView: View? = null
+    private var hoveredView: View? = null
     private var glideAnimator: ValueAnimator? = null
     private val easeOut = PathInterpolator(0.20f, 1f, 0.34f, 1f)
 
@@ -77,7 +78,7 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
      * selection halo tracks moving targets smoothly without lagging behind).
      */
     fun syncNow() {
-        val currentFocus = rootView?.findFocus()
+        val currentFocus = hoveredView?.takeIf { it.isShown } ?: rootView?.findFocus()
         if (currentFocus != trackedView) {
             onGlobalFocusChanged(currentFocus)
             return
@@ -96,6 +97,13 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
             travelProgress = 1f
             invalidate()
         }
+    }
+
+    fun trackHoveredView(view: View?) {
+        val next = view?.takeIf { isEligibleFocusTarget(it) }
+        if (hoveredView === next) return
+        hoveredView = next
+        onGlobalFocusChanged(next ?: rootView?.findFocus())
     }
 
     override fun onAttachedToWindow() {
@@ -128,8 +136,9 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
     }
 
     private fun onGlobalFocusChanged(newFocus: View?) {
-        if (!glideEnabled || !isEligibleFocusTarget(newFocus)) {
-            if (!isEligibleFocusTarget(newFocus)) {
+        val effectiveTarget = hoveredView?.takeIf { isEligibleFocusTarget(it) } ?: newFocus
+        if (!glideEnabled || !isEligibleFocusTarget(effectiveTarget)) {
+            if (!isEligibleFocusTarget(effectiveTarget)) {
                 trackedView = null
                 if (hasSelection) {
                     hasSelection = false
@@ -138,7 +147,7 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
             }
             return
         }
-        val target = newFocus ?: return
+        val target = effectiveTarget ?: return
         trackedView = target
 
         val dest = RectF()
@@ -184,7 +193,9 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
 
     private fun syncTrackedBoundsImmediately() {
         val v = trackedView ?: return
-        if (!v.isShown || (!v.hasFocus() && !v.isFocused)) return
+        if (!v.isShown) return
+        val stillActive = (v === hoveredView) || v.hasFocus() || v.isFocused
+        if (!stillActive) return
         if (glideAnimator?.isRunning == true) {
             measureProjectedTargetBounds(v, targetRect)
             return
@@ -247,4 +258,62 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
         Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 
     private fun dp(value: Float): Float = value * resources.displayMetrics.density
+}
+
+/**
+ * Shared zero-allocation pointer hover hit-tester supporting both OS generic mice
+ * (Wi-Fi ADB / Bluetooth HID) and custom UDP Air Mouse overlays in any screen.
+ */
+object TvHoverHitTester {
+    private val loc = IntArray(2)
+
+    fun updateHoverAtWindowPos(
+        root: ViewGroup,
+        winX: Float,
+        winY: Float,
+        overlay: TvFocusGlideOverlay?,
+        previous: View?
+    ): View? {
+        val hit = findTopClickableCard(root, winX, winY)
+        if (hit !== previous) {
+            (previous as? LiquidGlassCardView)?.setPointerHovered(false)
+            previous?.isHovered = false
+            (hit as? LiquidGlassCardView)?.setPointerHovered(true)
+            hit?.isHovered = true
+            overlay?.trackHoveredView(hit)
+        }
+        return hit
+    }
+
+    fun clearHover(overlay: TvFocusGlideOverlay?, previous: View?) {
+        (previous as? LiquidGlassCardView)?.setPointerHovered(false)
+        previous?.isHovered = false
+        overlay?.trackHoveredView(null)
+    }
+
+    fun findTopClickableCard(view: View, winX: Float, winY: Float): View? {
+        if (!view.isShown || view.width <= 0 || view.height <= 0) return null
+        if (view is TvFocusGlideOverlay || view.javaClass.simpleName == "AirMouseOverlayView") return null
+
+        view.getLocationInWindow(loc)
+        val left = loc[0].toFloat()
+        val top = loc[1].toFloat()
+        val right = left + view.width * view.scaleX
+        val bottom = top + view.height * view.scaleY
+        if (winX < left || winX > right || winY < top || winY > bottom) return null
+
+        if (view is ViewGroup) {
+            for (i in view.childCount - 1 downTo 0) {
+                val child = view.getChildAt(i)
+                val nested = findTopClickableCard(child, winX, winY)
+                if (nested != null) return nested
+            }
+        }
+        if ((view is LiquidGlassCardView && (view.isClickable || view.isFocusable)) ||
+            (view.parent is GlassSegmentedNavBar && view.isClickable)
+        ) {
+            return view
+        }
+        return null
+    }
 }

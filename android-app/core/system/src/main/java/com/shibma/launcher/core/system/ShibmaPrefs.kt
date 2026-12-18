@@ -18,7 +18,8 @@ enum class AppSortOrder(val displayName: String) {
     NAME_ASC("A → Z"),
     NAME_DESC("Z → A"),
     RECENTLY_USED("Recently Used"),
-    RECENTLY_INSTALLED("Recently Installed")
+    RECENTLY_INSTALLED("Recently Installed"),
+    CUSTOM("Custom Order")
 }
 
 enum class IconSizeMode(val displayName: String, val tileHeightDp: Int, val iconDp: Int) {
@@ -244,6 +245,35 @@ class ShibmaPrefs(context: Context) {
         set.add(pkg)
         map[categoryName] = set
         saveCustomCategories(map)
+    }
+
+    // Custom grid drag-and-drop ordering
+    fun getCustomAppOrder(): List<String> {
+        val raw = prefs.getString("custom_app_order_json", "[]") ?: "[]"
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { arr.getString(it) }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveCustomAppOrder(orderedPackages: List<String>) {
+        val arr = JSONArray().apply { orderedPackages.distinct().forEach { put(it) } }
+        prefs.edit().putString("custom_app_order_json", arr.toString()).apply()
+    }
+
+    fun reorderAppRelative(draggedPkg: String, targetPkg: String, currentDisplayOrder: List<String>): List<String> {
+        val merged = LinkedHashSet<String>(getCustomAppOrder())
+        currentDisplayOrder.forEach { merged.add(it) }
+        val list = merged.toMutableList()
+        val fromIdx = list.indexOf(draggedPkg)
+        val toIdx = list.indexOf(targetPkg)
+        if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+            list.removeAt(fromIdx)
+            list.add(toIdx, draggedPkg)
+            saveCustomAppOrder(list)
+            setSortOrder(AppSortOrder.CUSTOM)
+        }
+        return list
     }
 
     // Remote / Air Mouse / CARO Bridge preferences

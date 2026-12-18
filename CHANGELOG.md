@@ -2,6 +2,17 @@
 
 All notable changes to **Shibma Launcher** are documented in this file.
 
+## [v1.5.0] — Cross-App Air Mouse, Hover Animations, Hold & Drag Tile Reordering, & Stay-In-Place Menus
+
+### Added & Improved
+- **Cross-App Global Air Mouse (`ShibmaAirMouseAccessibilityService`):** When Accessibility & **CARO TV Remote UDP Bridge (Port 5566)** are active, renders the Liquid Glass Air Mouse cursor (`TYPE_ACCESSIBILITY_OVERLAY`) over **every app** (YouTube, NetMirror, Play Store, Settings) and dispatches clicks, Hold & Drag, vertical/sideways scrolls, and Back/Home/Recents gestures system-wide with zero idle overhead when disabled.
+- **Universal Hover Animations (`TvHoverHitTester` + `LiquidGlassCardView` + `TvFocusGlideOverlay`):** Hovering with Wi-Fi ADB mouse, Bluetooth HID mouse, or CARO UDP Air Mouse in any screen smoothly glides the luminous glass halo onto the hovered tile/pill, lifts tiles, updates Spotlight visuals, and triggers specular rim glints.
+- **Hold & Drag Tile Reordering + Top Shelf Drop-to-Pin:**
+  - Press-and-hold (`~340ms`) any app tile with mouse, Air Mouse, `Drag Lock`, or touch to grab a floating ghost tile; drop over another grid tile to customize your grid layout (`AppSortOrder.CUSTOM` saved persistently) or drop over the highlighted **Top Shelf** banner to pin it immediately. Holding in place without dragging opens Pin / App Options.
+  - Added **Grab & Move App Tile** in App Actions for step-by-step D-pad reordering (`◀ ▶ ▲ ▼`, press `▲` on row 1 to pin to Top Shelf).
+- **Stay-In-Place Option Navigation:** Cycling **Sleep Ambient Timer** (`Off -> 15m -> 30m -> 60m`) inside Control Center now updates in place without closing to Home; **Theme Studio** preserves exact clicked pill/row focus and scroll position when choosing wallpapers, presets, accents, fonts, or layouts (`Home -> Studio -> Back -> Categories`); and Quick Dock reorder drawer actions (`Move Left` / `Move Right`) stay open for rapid multi-step adjustment.
+- **Rendering & Frame Optimizations:** Pre-cached `AirMouseOverlayView` gradient shaders outside `onDraw` for zero per-frame allocations at 60 Hz.
+
 ## [v1.4.0] — Crisp Typography, Inbuilt Nature Wallpapers, Aerial Saver & Successive Back
 
 ### Added

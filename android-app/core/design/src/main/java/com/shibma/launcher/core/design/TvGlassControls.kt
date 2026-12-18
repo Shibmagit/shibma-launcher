@@ -323,6 +323,7 @@ object TvGlassUi {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         textCol.addView(TextView(context).apply {
+            id = android.R.id.text1
             text = title
             textSize = 14f
             typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
@@ -332,6 +333,7 @@ object TvGlassUi {
         })
         if (subtitle.isNotBlank()) {
             textCol.addView(TextView(context).apply {
+                id = android.R.id.text2
                 text = subtitle
                 textSize = 11.5f
                 setTextColor(tokens.secondaryTextColor)
@@ -617,6 +619,7 @@ data class DrawerActionItem(
     val icon: TvIconKind? = null,
     val selected: Boolean = false,
     val destructive: Boolean = false,
+    val keepOpenOnClick: Boolean = false,
     val onClick: () -> Unit
 )
 
@@ -630,8 +633,18 @@ class GlassSideDrawerHost(
 ) {
     private var currentOverlay: View? = null
     private var currentFrostedScrimBmp: Bitmap? = null
+    private var restoreFocusRef: java.lang.ref.WeakReference<View>? = null
 
     fun isOpen(): Boolean = currentOverlay != null
+
+    fun getActiveOverlay(): View? = currentOverlay
+
+    private fun capturePreviousFocus() {
+        val current = hostFrame.rootView?.findFocus()
+        if (current != null && currentOverlay == null) {
+            restoreFocusRef = java.lang.ref.WeakReference(current)
+        }
+    }
 
     fun dismiss() {
         val overlay = currentOverlay ?: return
@@ -639,6 +652,11 @@ class GlassSideDrawerHost(
         val bmp = currentFrostedScrimBmp
         currentFrostedScrimBmp = null
         backgroundContent.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        val toRestore = restoreFocusRef?.get()
+        restoreFocusRef = null
+        if (toRestore != null && toRestore.isAttachedToWindow && toRestore.isShown) {
+            toRestore.post { toRestore.requestFocus() }
+        }
         overlay.animate().cancel()
         overlay.animate()
             .alpha(0f)
@@ -708,6 +726,7 @@ class GlassSideDrawerHost(
         lowRam: Boolean,
         items: List<DrawerActionItem>
     ) {
+        capturePreviousFocus()
         dismissImmediate()
         val context = hostFrame.context
         val d = context.resources.displayMetrics.density
@@ -772,7 +791,7 @@ class GlassSideDrawerHost(
                 tokens = if (item.destructive) tokens.copy(accentColor = 0xFFF43F5E.toInt()) else tokens,
                 lowRam = lowRam
             ) {
-                dismissImmediate()
+                if (!item.keepOpenOnClick) dismissImmediate()
                 item.onClick()
             }
             if (firstFocus == null) firstFocus = card
@@ -794,6 +813,7 @@ class GlassSideDrawerHost(
         lowRam: Boolean,
         builder: (LinearLayout, () -> Unit) -> View?
     ) {
+        capturePreviousFocus()
         dismissImmediate()
         val context = hostFrame.context
         val d = context.resources.displayMetrics.density
@@ -980,6 +1000,28 @@ class GlassSideDrawerHost(
     private fun attachAndAnimateDrawer(scrim: FrameLayout, card: View, slidePx: Float, tokens: ThemeTokens) {
         scrim.alpha = 1f
         card.alpha = 1f
+        var hoveredCard: View? = null
+        scrim.setOnHoverListener { v, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_HOVER_MOVE || ev.actionMasked == MotionEvent.ACTION_HOVER_ENTER) {
+                val loc = IntArray(2)
+                v.getLocationInWindow(loc)
+                var glideOverlay: TvFocusGlideOverlay? = null
+                for (i in 0 until hostFrame.childCount) {
+                    val ch = hostFrame.getChildAt(i)
+                    if (ch is TvFocusGlideOverlay) { glideOverlay = ch; break }
+                }
+                hoveredCard = TvHoverHitTester.updateHoverAtWindowPos(scrim, loc[0] + ev.x, loc[1] + ev.y, glideOverlay, hoveredCard)
+            } else if (ev.actionMasked == MotionEvent.ACTION_HOVER_EXIT) {
+                var glideOverlay: TvFocusGlideOverlay? = null
+                for (i in 0 until hostFrame.childCount) {
+                    val ch = hostFrame.getChildAt(i)
+                    if (ch is TvFocusGlideOverlay) { glideOverlay = ch; break }
+                }
+                TvHoverHitTester.clearHover(glideOverlay, hoveredCard)
+                hoveredCard = null
+            }
+            false
+        }
         hostFrame.addView(scrim)
         currentOverlay = scrim
 

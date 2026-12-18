@@ -28,10 +28,15 @@ class AirMouseOverlayView @JvmOverloads constructor(
     private var pointerX = -1f
     private var pointerY = -1f
     private var visibleCursor = false
+    private var dragging = false
+    private var cachedShaderSizePx = -1f
+    private var cachedPrismFill: Shader? = null
+    private var cachedPrismRim: Shader? = null
 
     private val trail = ArrayDeque<PointF>(8)
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val dragRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val arrowPath = Path()
 
@@ -48,10 +53,20 @@ class AirMouseOverlayView @JvmOverloads constructor(
 
     fun updateConfig(newConfig: PointerConfig) {
         config = newConfig
+        cachedShaderSizePx = -1f
         if (!newConfig.enabled) {
             visibleCursor = false
+            dragging = false
             trail.clear()
         }
+        invalidate()
+    }
+
+    fun isDragging(): Boolean = dragging
+
+    fun setDragging(active: Boolean) {
+        if (dragging == active) return
+        dragging = active
         invalidate()
     }
 
@@ -63,6 +78,7 @@ class AirMouseOverlayView @JvmOverloads constructor(
     fun hideNow() {
         removeCallbacks(hideRunnable)
         visibleCursor = false
+        dragging = false
         trail.clear()
         invalidate()
     }
@@ -123,6 +139,15 @@ class AirMouseOverlayView @JvmOverloads constructor(
             }
         }
 
+        if (dragging) {
+            dragRingPaint.color = Color.argb(190, 56, 189, 248)
+            dragRingPaint.strokeWidth = 2.2f * d
+            canvas.drawCircle(pointerX, pointerY, sizePx * 0.42f, dragRingPaint)
+            dragRingPaint.color = Color.argb(140, 255, 255, 255)
+            dragRingPaint.strokeWidth = 1.2f * d
+            canvas.drawCircle(pointerX, pointerY, sizePx * 0.25f, dragRingPaint)
+        }
+
         when (config.theme) {
             PointerTheme.DOT -> {
                 val radius = sizePx * 0.36f
@@ -130,38 +155,22 @@ class AirMouseOverlayView @JvmOverloads constructor(
                 fillPaint.color = Color.argb(145, 255, 255, 255)
                 rimPaint.shader = null
                 rimPaint.strokeWidth = 2.2f * d
-                rimPaint.color = 0xFF38BDF8.toInt()
+                rimPaint.color = if (dragging) 0xFF4ADE80.toInt() else 0xFF38BDF8.toInt()
                 canvas.drawCircle(pointerX, pointerY, radius, fillPaint)
                 canvas.drawCircle(pointerX, pointerY, radius, rimPaint)
             }
 
             PointerTheme.PRISM -> {
-                buildArrowPath(pointerX, pointerY, sizePx)
-                fillPaint.shader = LinearGradient(
-                    pointerX,
-                    pointerY,
-                    pointerX + sizePx,
-                    pointerY + sizePx,
-                    intArrayOf(
-                        Color.argb(190, 255, 255, 255),
-                        Color.argb(120, 56, 189, 248),
-                        Color.argb(135, 168, 85, 247)
-                    ),
-                    null,
-                    Shader.TileMode.CLAMP
-                )
-                rimPaint.shader = LinearGradient(
-                    pointerX,
-                    pointerY,
-                    pointerX + sizePx,
-                    pointerY + sizePx,
-                    intArrayOf(Color.WHITE, 0xFF38BDF8.toInt(), 0xFFF43F5E.toInt()),
-                    null,
-                    Shader.TileMode.CLAMP
-                )
-                rimPaint.strokeWidth = 1.8f * d
+                ensurePrismShaders(sizePx)
+                buildArrowPath(0f, 0f, sizePx)
+                fillPaint.shader = cachedPrismFill
+                rimPaint.shader = cachedPrismRim
+                rimPaint.strokeWidth = (if (dragging) 2.3f else 1.8f) * d
+                canvas.save()
+                canvas.translate(pointerX, pointerY)
                 canvas.drawPath(arrowPath, fillPaint)
                 canvas.drawPath(arrowPath, rimPaint)
+                canvas.restore()
             }
 
             PointerTheme.CLASSIC, PointerTheme.CUSTOM -> {
@@ -170,11 +179,40 @@ class AirMouseOverlayView @JvmOverloads constructor(
                 fillPaint.color = if (config.theme == PointerTheme.CUSTOM) config.customColor else Color.WHITE
                 rimPaint.shader = null
                 rimPaint.strokeWidth = 1.6f * d
-                rimPaint.color = Color.BLACK
+                rimPaint.color = if (dragging) 0xFF38BDF8.toInt() else Color.BLACK
                 canvas.drawPath(arrowPath, fillPaint)
                 canvas.drawPath(arrowPath, rimPaint)
             }
         }
+    }
+
+    private fun ensurePrismShaders(sizePx: Float) {
+        if (kotlin.math.abs(cachedShaderSizePx - sizePx) < 0.5f && cachedPrismFill != null && cachedPrismRim != null) {
+            return
+        }
+        cachedShaderSizePx = sizePx
+        cachedPrismFill = LinearGradient(
+            0f,
+            0f,
+            sizePx,
+            sizePx,
+            intArrayOf(
+                Color.argb(195, 255, 255, 255),
+                Color.argb(128, 56, 189, 248),
+                Color.argb(140, 168, 85, 247)
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        cachedPrismRim = LinearGradient(
+            0f,
+            0f,
+            sizePx,
+            sizePx,
+            intArrayOf(Color.WHITE, 0xFF38BDF8.toInt(), 0xFFF43F5E.toInt()),
+            null,
+            Shader.TileMode.CLAMP
+        )
     }
 
     private fun buildArrowPath(x: Float, y: Float, size: Float) {

@@ -28,6 +28,7 @@ import com.shibma.launcher.core.design.ThemePreset
 import com.shibma.launcher.core.design.ThemeTokens
 import com.shibma.launcher.core.design.TvFocusGlideOverlay
 import com.shibma.launcher.core.design.TvGlassUi
+import com.shibma.launcher.core.design.TvHoverHitTester
 import com.shibma.launcher.core.design.TvIconKind
 import com.shibma.launcher.core.design.TvTransitions
 import com.shibma.launcher.core.design.TvVectorDrawable
@@ -72,9 +73,11 @@ class ThemeStudioActivity : AppCompatActivity() {
     private lateinit var previewIcon: ImageView
     private lateinit var previewTitle: TextView
     private lateinit var previewSub: TextView
+    private lateinit var rightScroll: ScrollView
     private lateinit var sectionContainer: LinearLayout
     private lateinit var drawerHost: GlassSideDrawerHost
     private lateinit var focusOverlay: TvFocusGlideOverlay
+    private var hoveredView: View? = null
 
     private val pickWallpaperLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@registerForActivityResult
@@ -207,7 +210,7 @@ class ThemeStudioActivity : AppCompatActivity() {
         splitContent.addView(leftPane)
 
         // Right Pane: Scrollable Controls
-        val rightScroll = ScrollView(this).apply {
+        rightScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
         }
@@ -223,6 +226,18 @@ class ThemeStudioActivity : AppCompatActivity() {
         setContentView(rootFrame)
 
         rebuildAll()
+        leftNavCol.post { leftNavCol.getChildAt(0)?.requestFocus() }
+    }
+
+    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_HOVER_MOVE || ev.actionMasked == android.view.MotionEvent.ACTION_HOVER_ENTER) {
+            val targetRoot = (drawerHost.getActiveOverlay() as? ViewGroup) ?: rootFrame
+            hoveredView = TvHoverHitTester.updateHoverAtWindowPos(targetRoot, ev.x, ev.y, focusOverlay, hoveredView)
+        } else if (ev.actionMasked == android.view.MotionEvent.ACTION_HOVER_EXIT) {
+            TvHoverHitTester.clearHover(focusOverlay, hoveredView)
+            hoveredView = null
+        }
+        return super.dispatchGenericMotionEvent(ev)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -232,7 +247,9 @@ class ThemeStudioActivity : AppCompatActivity() {
                 return true
             }
             if (sectionContainer.hasFocus()) {
-                if (leftNavCol.requestFocus()) {
+                val navIdx = activeSection.ordinal
+                val navBtn = leftNavCol.getChildAt(navIdx)
+                if (navBtn?.requestFocus() == true || leftNavCol.requestFocus()) {
                     return true
                 }
             }
@@ -273,9 +290,14 @@ class ThemeStudioActivity : AppCompatActivity() {
         previewSub.setTextColor(tokens.secondaryTextColor)
     }
 
-    private fun rebuildAll() {
+    private fun rebuildAll(restoreFocusTag: String? = null) {
+        val currentTag = restoreFocusTag ?: (currentFocus?.tag as? String)
+        val prevScrollY = if (::rightScroll.isInitialized) rightScroll.scrollY else 0
+        val wasInSection = ::sectionContainer.isInitialized && sectionContainer.hasFocus()
+        val fallbackIndexPath = if (wasInSection && currentTag == null) captureSectionFocusPath() else null
+
         rebuildNavRail()
-        rebuildActiveSection()
+        rebuildActiveSection(currentTag, prevScrollY, fallbackIndexPath, keepInSection = wasInSection || restoreFocusTag != null)
     }
 
     private fun rebuildNavRail() {
@@ -291,13 +313,22 @@ class ThemeStudioActivity : AppCompatActivity() {
                     lowRam = lowRam
                 ) {
                     activeSection = sec
-                    rebuildAll()
-                }
+                    rebuildAll(restoreFocusTag = "nav:${sec.name}")
+                }.apply { tag = "nav:${sec.name}" }
             )
         }
     }
 
-    private fun rebuildActiveSection() {
+    private fun rebuildActiveSection(
+        restoreFocusTag: String? = null,
+        restoreScrollY: Int = -1,
+        fallbackIndexPath: Pair<Int, Int>? = null,
+        keepInSection: Boolean = sectionContainer.hasFocus()
+    ) {
+        val tagToRestore = restoreFocusTag ?: (currentFocus?.tag as? String)
+        val scrollY = if (restoreScrollY >= 0) restoreScrollY else if (::rightScroll.isInitialized) rightScroll.scrollY else 0
+        val fallbackPath = fallbackIndexPath ?: if (tagToRestore == null && keepInSection) captureSectionFocusPath() else null
+
         sectionContainer.removeAllViews()
         when (activeSection) {
             StudioSection.APPEARANCE -> buildAppearanceSection()
@@ -306,6 +337,35 @@ class ThemeStudioActivity : AppCompatActivity() {
             StudioSection.NAVIGATION -> buildNavigationSection()
             StudioSection.PERFORMANCE -> buildPerformanceBackupSection()
         }
+
+        if (::rightScroll.isInitialized) {
+            rightScroll.post {
+                rightScroll.scrollTo(0, scrollY)
+                val targetView = tagToRestore?.let { t -> rootFrame.findViewWithTag<View>(t) }
+                    ?: fallbackPath?.let { (ci, subIdx) ->
+                        val child = sectionContainer.getChildAt(ci)
+                        if (subIdx >= 0 && child is ViewGroup) child.getChildAt(subIdx) else child
+                    }
+                if (targetView != null && targetView.isFocusable) {
+                    targetView.requestFocus()
+                }
+                if (::focusOverlay.isInitialized) focusOverlay.syncNow()
+            }
+        }
+    }
+
+    private fun captureSectionFocusPath(): Pair<Int, Int>? {
+        val focused = currentFocus ?: return null
+        for (i in 0 until sectionContainer.childCount) {
+            val child = sectionContainer.getChildAt(i)
+            if (child === focused) return i to -1
+            if (child is ViewGroup) {
+                for (j in 0 until child.childCount) {
+                    if (child.getChildAt(j) === focused) return i to j
+                }
+            }
+        }
+        return null
     }
 
     private fun buildAppearanceSection() {
@@ -385,8 +445,8 @@ class ThemeStudioActivity : AppCompatActivity() {
         WallpaperStyle.entries.filter { it.isNatureScene }.forEach { wp ->
             natureRow.addView(TvGlassUi.makeIconPill(this, wp.displayName, TvIconKind.SCREENSAVER, tokens, lowRam, highlighted = themeConfig.wallpaperStyle == wp) {
                 updateThemeConfig { it.copy(wallpaperStyle = wp) }
-                rebuildAll()
-            })
+                rebuildAll(restoreFocusTag = "wp:${wp.name}")
+            }.apply { tag = "wp:${wp.name}" })
         }
         sectionContainer.addView(natureRow)
 
@@ -395,12 +455,12 @@ class ThemeStudioActivity : AppCompatActivity() {
         WallpaperStyle.entries.filter { !it.isNatureScene && it != WallpaperStyle.CUSTOM_IMAGE }.forEach { wp ->
             wpRow.addView(TvGlassUi.makeIconPill(this, wp.displayName, null, tokens, lowRam, highlighted = themeConfig.wallpaperStyle == wp) {
                 updateThemeConfig { it.copy(wallpaperStyle = wp) }
-                rebuildAll()
-            })
+                rebuildAll(restoreFocusTag = "wp:${wp.name}")
+            }.apply { tag = "wp:${wp.name}" })
         }
         wpRow.addView(TvGlassUi.makeIconPill(this, "Pick Photo", TvIconKind.FILE_MANAGER, tokens, lowRam, highlighted = themeConfig.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE) {
             pickWallpaperLauncher.launch(arrayOf("image/*"))
-        })
+        }.apply { tag = "wp:CUSTOM_PICK" })
         sectionContainer.addView(wpRow)
 
         sectionContainer.addView(

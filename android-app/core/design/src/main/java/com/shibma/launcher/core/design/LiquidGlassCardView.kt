@@ -52,7 +52,9 @@ class LiquidGlassCardView @JvmOverloads constructor(
     private var focusProgress: Float = 0f
     private var sweepPhase: Float = -0.5f
     private var isPressedDown = false
+    private var isPointerHovered = false
     private var longClickTriggered = false
+    var onHoverChangedListener: ((Boolean) -> Unit)? = null
 
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val tintOverlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -162,6 +164,28 @@ class LiquidGlassCardView @JvmOverloads constructor(
     private fun isActivelyFocused(): Boolean =
         isFocused || (highlightOnChildFocus && hasFocus())
 
+    private fun isVisuallyHighlighted(): Boolean =
+        isActivelyFocused() || isPointerHovered
+
+    fun isPointerHovered(): Boolean = isPointerHovered
+
+    fun setPointerHovered(hovered: Boolean) {
+        if (isPointerHovered == hovered) return
+        isPointerHovered = hovered
+        onHoverChangedListener?.invoke(hovered)
+        updateInteractionVisuals()
+    }
+
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        if (isClickable || isFocusable) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_HOVER_ENTER -> setPointerHovered(true)
+                MotionEvent.ACTION_HOVER_EXIT -> setPointerHovered(false)
+            }
+        }
+        return super.onHoverEvent(event)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         rebuildShaders(w, h)
@@ -190,22 +214,26 @@ class LiquidGlassCardView @JvmOverloads constructor(
 
     override fun drawableStateChanged() {
         super.drawableStateChanged()
-        val focusedNow = isActivelyFocused()
-        elevation = if (focusedNow) dp(16f) else dp(3f)
+        updateInteractionVisuals()
+    }
 
-        val targetFocus = if (focusedNow) 1f else 0f
+    private fun updateInteractionVisuals() {
+        val highlightedNow = isVisuallyHighlighted()
+        elevation = if (highlightedNow) dp(16f) else dp(3f)
+
+        val targetFocus = if (highlightedNow) 1f else 0f
         if (animateFocus) {
             animateFocusProgressTo(targetFocus)
-            applyTransformForState(focusedNow, isPressedDown)
-            if (focusedNow) {
+            applyTransformForState(highlightedNow, isPressedDown)
+            if (highlightedNow) {
                 triggerSpecularGlint(continuous = false)
             } else {
                 stopStreakAnimator()
             }
         } else {
             focusProgress = targetFocus
-            scaleX = if (focusedNow) 1.04f else 1.0f
-            scaleY = if (focusedNow) 1.04f else 1.0f
+            scaleX = if (highlightedNow) 1.04f else 1.0f
+            scaleY = if (highlightedNow) 1.04f else 1.0f
             translationY = 0f
             stopStreakAnimator()
             invalidate()
@@ -220,13 +248,13 @@ class LiquidGlassCardView @JvmOverloads constructor(
             if (isLongClickable && event != null && event.repeatCount >= 4 && !longClickTriggered) {
                 longClickTriggered = true
                 isPressedDown = false
-                applyTransformForState(isActivelyFocused(), false)
+                applyTransformForState(isVisuallyHighlighted(), false)
                 performLongClick()
                 return true
             }
             if (animateFocus && isClickable && !isPressedDown) {
                 isPressedDown = true
-                applyTransformForState(isActivelyFocused(), true)
+                applyTransformForState(isVisuallyHighlighted(), true)
             }
         }
         return super.onKeyDown(keyCode, event)
@@ -236,7 +264,7 @@ class LiquidGlassCardView @JvmOverloads constructor(
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
             if (isPressedDown) {
                 isPressedDown = false
-                applyTransformForState(isActivelyFocused(), false)
+                applyTransformForState(isVisuallyHighlighted(), false)
                 triggerSpecularGlint(continuous = false)
             }
             if (longClickTriggered) {
@@ -252,12 +280,12 @@ class LiquidGlassCardView @JvmOverloads constructor(
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     isPressedDown = true
-                    applyTransformForState(isActivelyFocused(), true)
+                    applyTransformForState(isVisuallyHighlighted(), true)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (isPressedDown) {
                         isPressedDown = false
-                        applyTransformForState(isActivelyFocused(), false)
+                        applyTransformForState(isVisuallyHighlighted(), false)
                     }
                 }
             }

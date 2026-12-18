@@ -227,26 +227,39 @@ object TvControlCenter {
             val sleepCycle = listOf(0, 15, 30, 60)
             val currentSleep = prefs.getSleepTimerRemainingMinutes().let { rem -> if (rem > 0) rem else 0 }
             val sleepCardTitle = if (currentSleep > 0) "Sleep Ambient Timer (${currentSleep}m left)" else "Sleep Ambient Timer (Off)"
-            container.addView(
-                TvGlassUi.makeActionRowCard(
-                    context = activity,
-                    title = sleepCardTitle,
-                    subtitle = "Tap to cycle: Off → 15m → 30m → 60m before Aerial Ambient",
-                    iconKind = TvIconKind.TIMER,
-                    selected = currentSleep > 0,
-                    tokens = tokens,
-                    lowRam = lowRam
-                ) {
-                    val activeSetting = prefs.getSleepTimerMinutes()
-                    val nextIdx = (sleepCycle.indexOf(activeSetting) + 1) % sleepCycle.size
-                    val chosen = sleepCycle[nextIdx]
-                    prefs.setSleepTimerMinutes(chosen)
-                    close()
-                    val msg = if (chosen == 0) "Sleep timer cleared" else "Aerial Ambient will start in $chosen min"
-                    Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
-                    onPreferencesChanged()
+            lateinit var sleepCard: LiquidGlassCardView
+            sleepCard = TvGlassUi.makeActionRowCard(
+                context = activity,
+                title = sleepCardTitle,
+                subtitle = "Tap to cycle: Off → 15m → 30m → 60m before Aerial Ambient",
+                iconKind = TvIconKind.TIMER,
+                selected = currentSleep > 0,
+                tokens = tokens,
+                lowRam = lowRam
+            ) {
+                val activeSetting = prefs.getSleepTimerMinutes()
+                val nextIdx = (sleepCycle.indexOf(activeSetting) + 1) % sleepCycle.size
+                val chosen = sleepCycle[nextIdx]
+                prefs.setSleepTimerMinutes(chosen)
+
+                // Update in place — never eject user back to Home when adjusting Control Center
+                val updatedTitle = if (chosen > 0) "Sleep Ambient Timer (${chosen}m left)" else "Sleep Ambient Timer (Off)"
+                sleepCard.findViewById<TextView>(android.R.id.text1)?.apply {
+                    text = updatedTitle
+                    setTextColor(if (chosen > 0) tokens.accentColor else tokens.primaryTextColor)
                 }
-            )
+                sleepCard.setBrandTintColor(if (chosen > 0) tokens.accentColor else null)
+                sleepCard.setAlwaysHighlightGlass(chosen > 0)
+
+                val refreshedMem = LowRamMonitor.readSnapshot(activity)
+                val sleepNote = if (chosen > 0) " · Ambient in ${chosen}m" else ""
+                statusLine.text = "${Build.MODEL} · ${refreshedMem.availableRamMb}/${refreshedMem.totalRamMb} MB Free · $net ($ip)$sleepNote"
+
+                val msg = if (chosen == 0) "Sleep timer cleared" else "Aerial Ambient will start in $chosen min"
+                Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
+                onPreferencesChanged()
+            }
+            container.addView(sleepCard)
 
             container.addView(
                 TvGlassUi.makeToggleRow(

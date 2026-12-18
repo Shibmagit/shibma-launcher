@@ -33,6 +33,8 @@ data class CaroInputPacket(
     val scrollHorizontal: Float = 0f,
     val primaryClick: Boolean = false,
     val secondaryClick: Boolean = false,
+    val dragActive: Boolean? = null,
+    val gesture: String? = null,
     val keyCodeName: String? = null
 ) {
     companion object {
@@ -46,6 +48,8 @@ data class CaroInputPacket(
                     scrollHorizontal = obj.optDouble("scrollH", 0.0).toFloat(),
                     primaryClick = obj.optBoolean("click", false),
                     secondaryClick = obj.optBoolean("rightClick", false),
+                    dragActive = if (obj.has("drag")) obj.optBoolean("drag") else null,
+                    gesture = obj.optString("gesture", "").ifBlank { null },
                     keyCodeName = obj.optString("key", "").ifBlank { null }
                 )
             }.getOrNull()

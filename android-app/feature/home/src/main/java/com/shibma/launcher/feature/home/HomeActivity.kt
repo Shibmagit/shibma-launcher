@@ -37,6 +37,7 @@ import com.shibma.launcher.core.design.ThemeEngine
 import com.shibma.launcher.core.design.ThemeTokens
 import com.shibma.launcher.core.design.TvFocusGlideOverlay
 import com.shibma.launcher.core.design.TvGlassUi
+import com.shibma.launcher.core.design.TvHoverHitTester
 import com.shibma.launcher.core.design.TvIconKind
 import com.shibma.launcher.core.design.TvTransitions
 import com.shibma.launcher.core.design.TvVectorDrawable
@@ -106,6 +107,21 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var gridHeaderView: TextView
     private lateinit var appGridRecycler: RecyclerView
     private lateinit var airMouseOverlay: AirMouseOverlayView
+    private lateinit var dragBannerCard: LiquidGlassCardView
+    private lateinit var dragBannerLabel: TextView
+    private lateinit var dragGhostCard: LiquidGlassCardView
+    private lateinit var dragGhostLabel: TextView
+
+    private var hoveredView: View? = null
+    private var dpadGrabApp: AppEntry? = null
+    private var pendingPointerDownApp: AppEntry? = null
+    private var pointerDownX = 0f
+    private var pointerDownY = 0f
+    private var pointerTotalTravel = 0f
+    private var activePointerDragApp: AppEntry? = null
+    private var udpDragHeld = false
+    private var holdToGrabRunnable: Runnable? = null
+    private var pendingBridgeTouchDownTime = 0L
 
     private var dockAdapter: AppTileAdapter? = null
     private var recentAdapter: AppTileAdapter? = null
@@ -172,6 +188,10 @@ class HomeActivity : AppCompatActivity() {
     override fun onPause() {
         idleHandler.removeCallbacks(screensaverRunnable)
         idleHandler.removeCallbacks(sleepTimerRunnable)
+        holdToGrabRunnable?.let { idleHandler.removeCallbacks(it) }
+        holdToGrabRunnable = null
+        endActiveDragVisuals()
+        ShibmaAirMouseAccessibilityService.foregroundHandler = null
         caroBridgeServer?.close()
         caroBridgeServer = null
         super.onPause()
@@ -181,14 +201,34 @@ class HomeActivity : AppCompatActivity() {
         dockAdapter?.shutdown()
         recentAdapter?.shutdown()
         gridAdapter?.shutdown()
+        holdToGrabRunnable?.let { idleHandler.removeCallbacks(it) }
+        ShibmaAirMouseAccessibilityService.foregroundHandler = null
         caroBridgeServer?.close()
         super.onDestroy()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         resetScreensaverTimer()
+        val grabbed = dpadGrabApp
+        if (grabbed != null && event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    handleDpadGrabStep(grabbed, event.keyCode)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    finishDpadGrab(grabbed)
+                    return true
+                }
+            }
+        }
         if (event.action == KeyEvent.ACTION_UP) {
             if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (grabbed != null) {
+                    finishDpadGrab(grabbed)
+                    return true
+                }
                 when {
                     drawerHost.isOpen() -> {
                         drawerHost.dismiss()
@@ -232,7 +272,76 @@ class HomeActivity : AppCompatActivity() {
         if (::airMouseOverlay.isInitialized) {
             airMouseOverlay.onGenericPointerMove(ev)
         }
+        val hoverTargetRoot = (drawerHost.getActiveOverlay() as? ViewGroup) ?: contentLayer
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_ENTER -> {
+                hoveredView = TvHoverHitTester.updateHoverAtWindowPos(hoverTargetRoot, ev.rawX, ev.rawY, focusOverlay, hoveredView)
+            }
+            MotionEvent.ACTION_HOVER_EXIT -> {
+                TvHoverHitTester.clearHover(focusOverlay, hoveredView)
+                hoveredView = null
+            }
+        }
         return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        resetScreensaverTimer()
+        if (drawerHost.isOpen()) {
+            return super.dispatchTouchEvent(ev)
+        }
+        val density = resources.displayMetrics.density
+        val slopPx = 14f * density
+
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val hit = findAppTileAtWindowPos(ev.rawX, ev.rawY)
+                pendingPointerDownApp = hit?.second
+                pointerDownX = ev.rawX
+                pointerDownY = ev.rawY
+                pointerTotalTravel = 0f
+                holdToGrabRunnable?.let { idleHandler.removeCallbacks(it) }
+                if (hit != null) {
+                    val app = hit.second
+                    val r = Runnable {
+                        if (pendingPointerDownApp?.packageName == app.packageName && activePointerDragApp == null) {
+                            beginPointerDrag(app, ev.rawX, ev.rawY)
+                            val cancel = MotionEvent.obtain(ev.downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, ev.x, ev.y, 0)
+                            super.dispatchTouchEvent(cancel)
+                            cancel.recycle()
+                        }
+                    }
+                    holdToGrabRunnable = r
+                    idleHandler.postDelayed(r, 340L)
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = ev.rawX - pointerDownX
+                val dy = ev.rawY - pointerDownY
+                pointerTotalTravel = kotlin.math.hypot(dx, dy)
+                if (pointerTotalTravel > slopPx && activePointerDragApp == null) {
+                    holdToGrabRunnable?.let { idleHandler.removeCallbacks(it) }
+                    pendingPointerDownApp = null
+                }
+                val dragging = activePointerDragApp
+                if (dragging != null) {
+                    updatePointerDrag(dragging, ev.rawX, ev.rawY)
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                holdToGrabRunnable?.let { idleHandler.removeCallbacks(it) }
+                holdToGrabRunnable = null
+                val dragging = activePointerDragApp
+                if (dragging != null) {
+                    finishPointerDrag(dragging, ev.rawX, ev.rawY, canceled = ev.actionMasked == MotionEvent.ACTION_CANCEL)
+                    pendingPointerDownApp = null
+                    return true
+                }
+                pendingPointerDownApp = null
+            }
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun loadResolvedThemeAndPolicy() {
@@ -530,6 +639,48 @@ class HomeActivity : AppCompatActivity() {
 
         drawerHost = GlassSideDrawerHost(rootFrame, contentLayer)
         focusOverlay = TvGlassUi.attachFocusOverlay(rootFrame, tokens, prefs.isFocusGlideEnabled())
+
+        dragBannerLabel = TextView(this).apply {
+            text = "★ Drop here to Pin to Top Shelf"
+            textSize = 14f
+            maxLines = 1
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+        }
+        dragBannerCard = LiquidGlassCardView(this).apply {
+            isFocusable = false
+            isClickable = false
+            setCornerRadiusDp(22f)
+            applyTheme(tokens, lowRamPolicy.enabled)
+            setAlwaysHighlightGlass(true)
+            setPadding(dp(20), dp(10), dp(20), dp(10))
+            addView(dragBannerLabel)
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = dp(64)
+            }
+            visibility = View.GONE
+        }
+        rootFrame.addView(dragBannerCard)
+
+        dragGhostLabel = TextView(this).apply {
+            textSize = 14f
+            maxLines = 1
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+        }
+        dragGhostCard = LiquidGlassCardView(this).apply {
+            isFocusable = false
+            isClickable = false
+            setCornerRadiusDp(18f)
+            applyTheme(tokens, lowRamPolicy.enabled)
+            setAlwaysHighlightGlass(true)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            addView(dragGhostLabel)
+            layoutParams = FrameLayout.LayoutParams(dp(180), dp(58))
+            visibility = View.GONE
+            elevation = dp(24).toFloat()
+        }
+        rootFrame.addView(dragGhostCard)
 
         airMouseOverlay = AirMouseOverlayView(this).apply {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -842,6 +993,7 @@ class HomeActivity : AppCompatActivity() {
             }
         }
 
+        val customOrder = prefs.getCustomAppOrder()
         val sorted = when (prefs.getSortOrder()) {
             AppSortOrder.NAME_ASC -> queryFiltered.sortedBy { it.label.lowercase() }
             AppSortOrder.NAME_DESC -> queryFiltered.sortedByDescending { it.label.lowercase() }
@@ -850,6 +1002,10 @@ class HomeActivity : AppCompatActivity() {
                 queryFiltered.sortedBy { rank[it.packageName] ?: Int.MAX_VALUE }
             }
             AppSortOrder.RECENTLY_INSTALLED -> queryFiltered.sortedByDescending { it.firstInstallTime }
+            AppSortOrder.CUSTOM -> {
+                val rank = customOrder.withIndex().associate { it.value to it.index }
+                queryFiltered.sortedWith(compareBy<AppEntry>({ rank[it.packageName] ?: Int.MAX_VALUE }, { it.label.lowercase() }))
+            }
         }
 
         dockAdapter?.updateVisuals(tokens, lowRamPolicy.enabled, prefs.getIconSizeMode(), prefs.getLockedPackages(), pinnedSet)
@@ -911,6 +1067,16 @@ class HomeActivity : AppCompatActivity() {
     private fun startOrStopCaroBridge() {
         caroBridgeServer?.close()
         caroBridgeServer = null
+        val a11y = ShibmaAirMouseAccessibilityService.instance
+        if (a11y != null) {
+            a11y.syncConfig()
+            ShibmaAirMouseAccessibilityService.foregroundHandler = ShibmaAirMouseAccessibilityService.ForegroundPacketHandler { pkt, px, py ->
+                handleGlobalBridgePacketInHome(pkt, px, py)
+            }
+            if (a11y.isOwningCaroBridge()) return
+        } else {
+            ShibmaAirMouseAccessibilityService.foregroundHandler = null
+        }
         if (!prefs.isCaroBridgeEnabled()) return
         val port = prefs.getCaroBridgePort()
         caroBridgeServer = CaroBridgeServer(port) { pkt -> handleIncomingCaroPacket(pkt) }.also {
@@ -923,19 +1089,308 @@ class HomeActivity : AppCompatActivity() {
         if (packet.dx != 0f || packet.dy != 0f) {
             airMouseOverlay.applyInputPacket(packet)
         }
-        if (packet.primaryClick) {
-            val pos = airMouseOverlay.currentPosition() ?: return
-            val handledGlobally = ShibmaAirMouseAccessibilityService.instance?.performTap(pos.first, pos.second) == true
-            if (!handledGlobally) {
-                val now = SystemClock.uptimeMillis()
-                val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, pos.first, pos.second, 0)
-                val up = MotionEvent.obtain(now, now + 35L, MotionEvent.ACTION_UP, pos.first, pos.second, 0)
-                window.decorView.dispatchTouchEvent(down)
-                window.decorView.dispatchTouchEvent(up)
-                down.recycle()
-                up.recycle()
+        val pos = airMouseOverlay.currentPosition() ?: return
+        processBridgeActionsAt(packet, pos.first, pos.second, isLocalOverlay = true)
+    }
+
+    private fun handleGlobalBridgePacketInHome(packet: CaroInputPacket, winX: Float, winY: Float): Boolean {
+        resetScreensaverTimer()
+        processBridgeActionsAt(packet, winX, winY, isLocalOverlay = false)
+        return true
+    }
+
+    private fun processBridgeActionsAt(packet: CaroInputPacket, winX: Float, winY: Float, isLocalOverlay: Boolean) {
+        if (packet.dx != 0f || packet.dy != 0f) {
+            val hoverTargetRoot = (drawerHost.getActiveOverlay() as? ViewGroup) ?: contentLayer
+            hoveredView = TvHoverHitTester.updateHoverAtWindowPos(hoverTargetRoot, winX, winY, focusOverlay, hoveredView)
+        }
+
+        when (packet.gesture?.lowercase()) {
+            "back" -> {
+                if (drawerHost.isOpen()) drawerHost.dismiss() else if (dpadGrabApp != null) finishDpadGrab(dpadGrabApp!!)
+                return
+            }
+            "home" -> {
+                drawerHost.dismiss()
+                selectedNavSection = "HOME"
+                navCapsule.setActiveIndex(0, navTabs)
+                updateLayoutModeVisibility()
+                if (::bodyScroll.isInitialized) bodyScroll.smoothScrollTo(0, 0)
+                return
+            }
+            "menu" -> {
+                if (drawerHost.isOpen()) drawerHost.dismiss() else openControlCenter()
+                return
             }
         }
+
+        // Live Hold & Drag over Shibma Home (or UI sliders/scrolls) via UDP Air Mouse
+        if (packet.dragActive == true && !udpDragHeld) {
+            udpDragHeld = true
+            if (isLocalOverlay) airMouseOverlay.setDragging(true)
+            val hit = if (!drawerHost.isOpen()) findAppTileAtWindowPos(winX, winY) else null
+            if (hit != null) {
+                beginPointerDrag(hit.second, winX, winY)
+            } else {
+                pendingBridgeTouchDownTime = SystemClock.uptimeMillis()
+                val down = MotionEvent.obtain(pendingBridgeTouchDownTime, pendingBridgeTouchDownTime, MotionEvent.ACTION_DOWN, winX, winY, 0)
+                window.decorView.dispatchTouchEvent(down)
+                down.recycle()
+            }
+        } else if (udpDragHeld && (packet.dx != 0f || packet.dy != 0f)) {
+            val dragging = activePointerDragApp
+            if (dragging != null) {
+                updatePointerDrag(dragging, winX, winY)
+            } else {
+                val move = MotionEvent.obtain(pendingBridgeTouchDownTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, winX, winY, 0)
+                window.decorView.dispatchTouchEvent(move)
+                move.recycle()
+            }
+        } else if (packet.dragActive == false && udpDragHeld) {
+            udpDragHeld = false
+            if (isLocalOverlay) airMouseOverlay.setDragging(false)
+            val dragging = activePointerDragApp
+            if (dragging != null) {
+                finishPointerDrag(dragging, winX, winY, canceled = false)
+            } else {
+                val up = MotionEvent.obtain(pendingBridgeTouchDownTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, winX, winY, 0)
+                window.decorView.dispatchTouchEvent(up)
+                up.recycle()
+            }
+            return
+        }
+
+        if (packet.primaryClick) {
+            val now = SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, winX, winY, 0)
+            val up = MotionEvent.obtain(now, now + 35L, MotionEvent.ACTION_UP, winX, winY, 0)
+            window.decorView.dispatchTouchEvent(down)
+            window.decorView.dispatchTouchEvent(up)
+            down.recycle()
+            up.recycle()
+        }
+        if (packet.secondaryClick) {
+            if (drawerHost.isOpen()) drawerHost.dismiss()
+            else if (searchFilter.isNotBlank()) { searchFilter = ""; filterAndDisplayApps() }
+            else if (selectedCategoryFilter != "ALL") { selectedCategoryFilter = "ALL"; rebuildCategoryChips(); filterAndDisplayApps() }
+        }
+        if (packet.scrollVertical != 0f && ::bodyScroll.isInitialized) {
+            val deltaY = -(packet.scrollVertical * 95f).toInt()
+            val overlay = drawerHost.getActiveOverlay() as? ViewGroup
+            val drawerScroll = findFirstScrollView(overlay)
+            if (drawerScroll != null) drawerScroll.smoothScrollBy(0, deltaY)
+            else bodyScroll.smoothScrollBy(0, deltaY)
+        }
+        if (packet.scrollHorizontal != 0f) {
+            val step = -(packet.scrollHorizontal * 120f).toInt()
+            when {
+                hoveredView != null && isDescendant(hoveredView!!, dockRecycler) -> dockRecycler.smoothScrollBy(step, 0)
+                hoveredView != null && isDescendant(hoveredView!!, recentRecycler) -> recentRecycler.smoothScrollBy(step, 0)
+                else -> appGridRecycler.smoothScrollBy(step, 0)
+            }
+        }
+    }
+
+    private fun findFirstScrollView(vg: ViewGroup?): ScrollView? {
+        if (vg == null) return null
+        for (i in 0 until vg.childCount) {
+            val ch = vg.getChildAt(i)
+            if (ch is ScrollView) return ch
+            if (ch is ViewGroup) findFirstScrollView(ch)?.let { return it }
+        }
+        return null
+    }
+
+    private fun isDescendant(view: View, ancestor: View): Boolean {
+        var cur: Any? = view
+        while (cur is View) {
+            if (cur === ancestor) return true
+            cur = cur.parent
+        }
+        return false
+    }
+
+    private fun findAppTileAtWindowPos(winX: Float, winY: Float): Pair<LiquidGlassCardView, AppEntry>? {
+        val hit = TvHoverHitTester.findTopClickableCard(contentLayer, winX, winY) as? LiquidGlassCardView ?: return null
+        val app = hit.tag as? AppEntry ?: return null
+        return hit to app
+    }
+
+    private fun isPointInPinDropZone(winX: Float, winY: Float): Boolean {
+        val loc = IntArray(2)
+        if (dragBannerCard.visibility == View.VISIBLE) {
+            dragBannerCard.getLocationInWindow(loc)
+            val pad = (18 * resources.displayMetrics.density).toInt()
+            if (winX >= loc[0] - pad && winX <= loc[0] + dragBannerCard.width + pad &&
+                winY >= loc[1] - pad && winY <= loc[1] + dragBannerCard.height + pad
+            ) return true
+        }
+        if (dockRecycler.visibility == View.VISIBLE) {
+            dockRecycler.getLocationInWindow(loc)
+            if (winX >= loc[0] && winX <= loc[0] + dockRecycler.width &&
+                winY >= loc[1] && winY <= loc[1] + dockRecycler.height
+            ) return true
+        }
+        return false
+    }
+
+    private fun beginPointerDrag(app: AppEntry, winX: Float, winY: Float) {
+        activePointerDragApp = app
+        dockAdapter?.setDraggedPackage(app.packageName)
+        gridAdapter?.setDraggedPackage(app.packageName)
+
+        dragBannerLabel.text = "✋ Drag '${app.label}' — Drop on Top Shelf above to ★ Pin, or release on tile to reorder"
+        dragBannerCard.setBrandTintColor(tokens.accentColor)
+        dragBannerCard.visibility = View.VISIBLE
+
+        dragGhostLabel.text = app.label
+        dragGhostCard.setBrandTintColor(tokens.accentColor)
+        dragGhostCard.visibility = View.VISIBLE
+        positionGhostCard(winX, winY)
+    }
+
+    private fun positionGhostCard(winX: Float, winY: Float) {
+        val loc = IntArray(2)
+        rootFrame.getLocationInWindow(loc)
+        dragGhostCard.translationX = (winX - loc[0] - dragGhostCard.width * 0.5f)
+        dragGhostCard.translationY = (winY - loc[1] - dragGhostCard.height * 0.5f)
+    }
+
+    private fun updatePointerDrag(app: AppEntry, winX: Float, winY: Float) {
+        positionGhostCard(winX, winY)
+        val overPin = isPointInPinDropZone(winX, winY)
+        val alreadyPinned = app.packageName in prefs.getPinnedPackages()
+        if (overPin) {
+            dragBannerCard.setBrandTintColor(0xFF10B981.toInt())
+            dragBannerLabel.text = if (alreadyPinned) "★ Release to keep '${app.label}' on Top Shelf" else "★ Release now to PIN '${app.label}' to Top Shelf!"
+        } else {
+            dragBannerCard.setBrandTintColor(tokens.accentColor)
+            val targetHit = findAppTileAtWindowPos(winX, winY)
+            if (targetHit != null && targetHit.second.packageName != app.packageName) {
+                val targetApp = targetHit.second
+                val visible = gridAdapter?.currentItems()?.map { it.packageName }.orEmpty()
+                if (targetApp.packageName in visible && app.packageName in visible) {
+                    prefs.reorderAppRelative(app.packageName, targetApp.packageName, visible)
+                    filterAndDisplayApps()
+                }
+                dragBannerLabel.text = "↔ Swap '${app.label}' with '${targetApp.label}'"
+            } else {
+                dragBannerLabel.text = "✋ Drag '${app.label}' — Drop here to ★ Pin, or release in place for Pin / Options"
+            }
+        }
+    }
+
+    private fun finishPointerDrag(app: AppEntry, winX: Float, winY: Float, canceled: Boolean) {
+        val overPin = !canceled && isPointInPinDropZone(winX, winY)
+        val totalMoved = kotlin.math.hypot(winX - pointerDownX, winY - pointerDownY)
+        endActiveDragVisuals()
+        if (canceled) return
+
+        if (overPin) {
+            val isPinned = app.packageName in prefs.getPinnedPackages()
+            if (!isPinned) {
+                prefs.togglePinnedPackage(app.packageName)
+                Toast.makeText(this, "★ Pinned ${app.label} to Top Shelf", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "${app.label} is already on Top Shelf", Toast.LENGTH_SHORT).show()
+            }
+            filterAndDisplayApps()
+            rebuildHeroActions()
+        } else if (totalMoved < 16f * resources.displayMetrics.density) {
+            // Held firmly in place without dragging away -> Hold-to-Pin / App Actions menu!
+            showAppActionsDrawer(app)
+        } else {
+            Toast.makeText(this, "Saved custom arrangement", Toast.LENGTH_SHORT).show()
+            rebuildCategoryChips()
+        }
+    }
+
+    private fun endActiveDragVisuals() {
+        activePointerDragApp = null
+        dockAdapter?.setDraggedPackage(null)
+        gridAdapter?.setDraggedPackage(null)
+        if (::dragBannerCard.isInitialized) dragBannerCard.visibility = View.GONE
+        if (::dragGhostCard.isInitialized) dragGhostCard.visibility = View.GONE
+    }
+
+    private fun startDpadGrabMode(entry: AppEntry) {
+        dpadGrabApp = entry
+        dockAdapter?.setDraggedPackage(entry.packageName)
+        gridAdapter?.setDraggedPackage(entry.packageName)
+        dragBannerCard.setBrandTintColor(tokens.accentColor)
+        dragBannerLabel.text = "✋ Grabbed '${entry.label}' — ◀ ▶ ▲ ▼ to Move (▲ Top to ★ Pin) · OK to Drop"
+        dragBannerCard.visibility = View.VISIBLE
+    }
+
+    private fun handleDpadGrabStep(app: AppEntry, keyCode: Int) {
+        val visible = gridAdapter?.currentItems()?.map { it.packageName }.orEmpty()
+        val idx = visible.indexOf(app.packageName)
+        if (idx < 0) return
+        val cols = prefs.getGridColumns().coerceAtLeast(1)
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                if (idx < cols) {
+                    val isPinned = app.packageName in prefs.getPinnedPackages()
+                    if (!isPinned) {
+                        prefs.togglePinnedPackage(app.packageName)
+                        filterAndDisplayApps()
+                        rebuildHeroActions()
+                    }
+                    Toast.makeText(this, "★ ${app.label} pinned to Top Shelf", Toast.LENGTH_SHORT).show()
+                    finishDpadGrab(app)
+                    return
+                }
+                val targetPkg = visible[(idx - cols).coerceAtLeast(0)]
+                prefs.reorderAppRelative(app.packageName, targetPkg, visible)
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                val targetPkg = visible[(idx + cols).coerceAtMost(visible.lastIndex)]
+                prefs.reorderAppRelative(app.packageName, targetPkg, visible)
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                val targetPkg = visible[(idx - 1).coerceAtLeast(0)]
+                prefs.reorderAppRelative(app.packageName, targetPkg, visible)
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val targetPkg = visible[(idx + 1).coerceAtMost(visible.lastIndex)]
+                prefs.reorderAppRelative(app.packageName, targetPkg, visible)
+            }
+        }
+        filterAndDisplayApps()
+        rebuildCategoryChips()
+        focusTileByPackage(app.packageName)
+    }
+
+    private fun finishDpadGrab(app: AppEntry) {
+        dpadGrabApp = null
+        dockAdapter?.setDraggedPackage(null)
+        gridAdapter?.setDraggedPackage(null)
+        dragBannerCard.visibility = View.GONE
+        focusTileByPackage(app.packageName)
+        Toast.makeText(this, "Placed ${app.label}", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun focusTileByPackage(pkg: String) {
+        appGridRecycler.post {
+            for (i in 0 until appGridRecycler.childCount) {
+                val child = appGridRecycler.getChildAt(i)
+                val match = child.findViewWithTag<View>(pkg) ?: findViewForAppPackage(child, pkg)
+                if (match != null) {
+                    match.requestFocus()
+                    break
+                }
+            }
+        }
+    }
+
+    private fun findViewForAppPackage(view: View, pkg: String): View? {
+        if ((view.tag as? AppEntry)?.packageName == pkg) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                findViewForAppPackage(view.getChildAt(i), pkg)?.let { return it }
+            }
+        }
+        return null
     }
 
     private fun resetScreensaverTimer() {
@@ -1062,18 +1517,23 @@ class HomeActivity : AppCompatActivity() {
         )
         if (isPinned) {
             list.add(
-                DrawerActionItem("Move Left on Top Shelf", "Shift position earlier on Home dock", TvIconKind.MOVE_LEFT) {
+                DrawerActionItem("Move Left on Top Shelf", "Shift position earlier on Home dock", TvIconKind.MOVE_LEFT, keepOpenOnClick = true) {
                     prefs.movePinnedPackage(entry.packageName, -1)
                     filterAndDisplayApps()
                 }
             )
             list.add(
-                DrawerActionItem("Move Right on Top Shelf", "Shift position later on Home dock", TvIconKind.MOVE_RIGHT) {
+                DrawerActionItem("Move Right on Top Shelf", "Shift position later on Home dock", TvIconKind.MOVE_RIGHT, keepOpenOnClick = true) {
                     prefs.movePinnedPackage(entry.packageName, +1)
                     filterAndDisplayApps()
                 }
             )
         }
+        list.add(
+            DrawerActionItem("Grab & Move App Tile", "Reorder in grid or move to Top Shelf with D-pad / Air Mouse", TvIconKind.APPS_GRID) {
+                startDpadGrabMode(entry)
+            }
+        )
         list.addAll(
             listOf(
                 DrawerActionItem("Add to Folder / Category", "Group into custom Home tabs", TvIconKind.FOLDER) {
