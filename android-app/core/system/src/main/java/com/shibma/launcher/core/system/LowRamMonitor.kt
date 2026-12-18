@@ -123,6 +123,20 @@ object LowRamMonitor {
         }
     }
 
+    /**
+     * Releases cached artwork & nudges JVM heap reclamation from Control Center without
+     * harming foreground responsiveness; returns reclaimed heap + bitmap cache estimate in MB.
+     */
+    fun boostMemoryNow(context: Context): Int {
+        val beforeSnap = readSnapshot(context)
+        val cachedKb = ((iconCache?.size() ?: 0) + (bannerCache?.size() ?: 0))
+        trimCaches(aggressive = true)
+        System.gc()
+        val afterSnap = readSnapshot(context)
+        val heapFreedMb = (beforeSnap.appHeapUsedMb - afterSnap.appHeapUsedMb).coerceAtLeast(0L)
+        return ((cachedKb / 1024f) + heapFreedMb).toInt().coerceAtLeast(1)
+    }
+
     fun getCachedBrandColor(packageName: String): Int? = brandColors[packageName]
 
     fun cacheBrandColor(packageName: String, color: Int) {

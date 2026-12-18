@@ -1,11 +1,11 @@
 package com.shibma.launcher.feature.devicentre
 
-import android.app.AlertDialog
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -15,10 +15,12 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import com.shibma.launcher.core.design.GlassSideDrawerHost
 import com.shibma.launcher.core.design.LiquidGlassBackdropView
 import com.shibma.launcher.core.design.LiquidGlassCardView
 import com.shibma.launcher.core.design.ThemeEngine
 import com.shibma.launcher.core.design.ThemeTokens
+import com.shibma.launcher.core.design.TvGlassUi
 import com.shibma.launcher.core.design.WallpaperStyle
 import com.shibma.launcher.core.system.BackupRestoreManager
 import com.shibma.launcher.core.system.DeviceInfoProvider
@@ -50,6 +52,7 @@ class PhoneCompanionActivity : AppCompatActivity() {
     private var serverSocket: ServerSocket? = null
     private lateinit var pairingPin: String
     private lateinit var logView: TextView
+    private lateinit var drawerHost: GlassSideDrawerHost
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,9 +118,19 @@ class PhoneCompanionActivity : AppCompatActivity() {
         row.addView(infoCard)
 
         rootFrame.addView(row)
+        drawerHost = GlassSideDrawerHost(rootFrame, row)
+        TvGlassUi.attachFocusOverlay(rootFrame, tokens, prefs.isFocusGlideEnabled())
         setContentView(rootFrame)
 
         startHttpServer(port)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_UP && event.keyCode == KeyEvent.KEYCODE_BACK && drawerHost.isOpen()) {
+            drawerHost.dismiss()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onDestroy() {
@@ -225,18 +238,20 @@ class PhoneCompanionActivity : AppCompatActivity() {
                     }
                 }
                 else -> {
-                    AlertDialog.Builder(this)
-                        .setTitle("Approve APK From Phone?")
-                        .setMessage("File: ${file.name} (${bytes.size / 1024} KB)\nReview permissions & install on TV?")
-                        .setPositiveButton("Review & Install") { _, _ ->
-                            if (!ApkVerificationAndInstaller.canRequestPackageInstalls(this)) {
-                                ApkVerificationAndInstaller.launchUnknownSourcesSettings(this)
-                            } else {
-                                ApkVerificationAndInstaller.promptSystemInstall(this, file)
-                            }
+                    drawerHost.showConfirmDialog(
+                        title = "Approve APK From Phone?",
+                        message = "File: ${file.name} (${bytes.size / 1024} KB)\nReview permissions & install cleanly on TV?",
+                        positiveLabel = "Review & Install",
+                        negativeLabel = "Dismiss",
+                        tokens = tokens,
+                        lowRam = lowRam
+                    ) {
+                        if (!ApkVerificationAndInstaller.canRequestPackageInstalls(this)) {
+                            ApkVerificationAndInstaller.launchUnknownSourcesSettings(this)
+                        } else {
+                            ApkVerificationAndInstaller.promptSystemInstall(this, file)
                         }
-                        .setNegativeButton("Dismiss", null)
-                        .show()
+                    }
                 }
             }
         }

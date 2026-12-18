@@ -166,6 +166,7 @@ class InputSettingsActivity : AppCompatActivity() {
 
         scroll.addView(col)
         rootFrame.addView(scroll)
+        TvGlassUi.attachFocusOverlay(rootFrame, tokens, prefs.isFocusGlideEnabled())
 
         testCursorOverlay = AirMouseOverlayView(this)
         refreshPointerPreview()

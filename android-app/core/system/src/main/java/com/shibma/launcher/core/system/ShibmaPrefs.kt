@@ -89,7 +89,7 @@ class ShibmaPrefs(context: Context) {
         LowRamPreference.FORCE_OFF -> false
     }
 
-    // Dashboard visibility toggles
+    // Dashboard & Apple TV visual toggles
     fun showClockSection(): Boolean = prefs.getBoolean("dash_clock", true)
     fun setShowClockSection(v: Boolean) = prefs.edit().putBoolean("dash_clock", v).apply()
     fun showStatusMetrics(): Boolean = prefs.getBoolean("dash_metrics", true)
@@ -100,6 +100,10 @@ class ShibmaPrefs(context: Context) {
     fun setShowRecentRow(v: Boolean) = prefs.edit().putBoolean("dash_recent", v).apply()
     fun showDockSection(): Boolean = prefs.getBoolean("dash_dock", true)
     fun setShowDockSection(v: Boolean) = prefs.edit().putBoolean("dash_dock", v).apply()
+    fun isHeroShowcaseEnabled(): Boolean = prefs.getBoolean("hero_showcase_enabled", true)
+    fun setHeroShowcaseEnabled(v: Boolean) = prefs.edit().putBoolean("hero_showcase_enabled", v).apply()
+    fun isFocusGlideEnabled(): Boolean = prefs.getBoolean("focus_glide_enabled", true)
+    fun setFocusGlideEnabled(v: Boolean) = prefs.edit().putBoolean("focus_glide_enabled", v).apply()
 
     // Weather caching
     fun getWeatherCity(): String = prefs.getString("weather_city", "27.7172,85.3240") ?: "27.7172,85.3240"
@@ -107,17 +111,63 @@ class ShibmaPrefs(context: Context) {
     fun getCachedWeatherSummary(): String = prefs.getString("weather_cached", "") ?: ""
     fun setCachedWeatherSummary(summary: String) = prefs.edit().putString("weather_cached", summary).apply()
 
-    // App collections
+    // App collections (keeps ordered Top Shelf list synchronized with pinned set)
     fun getPinnedPackages(): Set<String> = prefs.getStringSet("pinned_packages", emptySet())?.toSet() ?: emptySet()
-    fun setPinnedPackages(set: Set<String>) = prefs.edit().putStringSet("pinned_packages", set).apply()
+
+    fun setPinnedPackages(set: Set<String>) {
+        val currentOrdered = getOrderedPinnedPackages().filter { it in set }.toMutableList()
+        set.forEach { if (it !in currentOrdered) currentOrdered.add(it) }
+        saveOrderedPinnedList(currentOrdered)
+        prefs.edit().putStringSet("pinned_packages", set).apply()
+    }
+
+    fun getOrderedPinnedPackages(): List<String> {
+        val rawSet = getPinnedPackages()
+        val raw = prefs.getString("pinned_packages_order_json", null)
+        val parsed = if (!raw.isNullOrBlank()) {
+            runCatching {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).map { arr.getString(it) }
+            }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val out = parsed.filter { it in rawSet }.toMutableList()
+        rawSet.forEach { if (it !in out) out.add(it) }
+        return out
+    }
+
+    fun movePinnedPackage(pkg: String, delta: Int): Boolean {
+        val ordered = getOrderedPinnedPackages().toMutableList()
+        val idx = ordered.indexOf(pkg)
+        if (idx == -1) return false
+        val target = (idx + delta).coerceIn(0, ordered.lastIndex)
+        if (target == idx) return false
+        ordered.removeAt(idx)
+        ordered.add(target, pkg)
+        saveOrderedPinnedList(ordered)
+        return true
+    }
+
+    private fun saveOrderedPinnedList(list: List<String>) {
+        val arr = JSONArray().apply { list.forEach { put(it) } }
+        prefs.edit().putString("pinned_packages_order_json", arr.toString()).apply()
+    }
+
     fun togglePinnedPackage(pkg: String): Boolean {
         val next = getPinnedPackages().toMutableSet()
+        val ordered = getOrderedPinnedPackages().toMutableList()
         val added = if (next.contains(pkg)) {
-            next.remove(pkg); false
+            next.remove(pkg)
+            ordered.remove(pkg)
+            false
         } else {
-            next.add(pkg); true
+            next.add(pkg)
+            if (pkg !in ordered) ordered.add(pkg)
+            true
         }
-        setPinnedPackages(next)
+        saveOrderedPinnedList(ordered)
+        prefs.edit().putStringSet("pinned_packages", next).apply()
         return added
     }
 
@@ -212,9 +262,30 @@ class ShibmaPrefs(context: Context) {
     fun getCaroBridgePort(): Int = prefs.getInt("caro_bridge_port", 5566).coerceIn(1024, 65535)
     fun setCaroBridgePort(port: Int) = prefs.edit().putInt("caro_bridge_port", port).apply()
 
-    // Screensaver & ambient delay
+    // Screensaver, ambient delay & sleep timer
     fun getScreensaverDelayMinutes(): Int = prefs.getInt("screensaver_delay_min", 0)
     fun setScreensaverDelayMinutes(mins: Int) = prefs.edit().putInt("screensaver_delay_min", mins.coerceAtLeast(0)).apply()
+    fun getSleepTimerMinutes(): Int = prefs.getInt("sleep_timer_min", 0).coerceAtLeast(0)
+    fun setSleepTimerMinutes(mins: Int) {
+        val clean = mins.coerceAtLeast(0)
+        val endMs = if (clean > 0) System.currentTimeMillis() + clean * 60_000L else 0L
+        prefs.edit()
+            .putInt("sleep_timer_min", clean)
+            .putLong("sleep_timer_end_ms", endMs)
+            .apply()
+    }
+    fun getSleepTimerRemainingMinutes(): Int {
+        val end = prefs.getLong("sleep_timer_end_ms", 0L)
+        if (end <= 0L) return 0
+        val diff = end - System.currentTimeMillis()
+        if (diff <= 0L) return 0
+        return ((diff + 59_999L) / 60_000L).toInt()
+    }
+    fun isSleepTimerExpired(): Boolean {
+        val end = prefs.getLong("sleep_timer_end_ms", 0L)
+        return end > 0L && System.currentTimeMillis() >= end
+    }
+    fun clearSleepTimer() = prefs.edit().putInt("sleep_timer_min", 0).putLong("sleep_timer_end_ms", 0L).apply()
 
     // In-launcher self-updater settings
     fun isAutoUpdateCheckEnabled(): Boolean = prefs.getBoolean("auto_update_check", true)

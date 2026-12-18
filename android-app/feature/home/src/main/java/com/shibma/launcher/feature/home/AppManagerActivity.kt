@@ -82,6 +82,7 @@ class AppManagerActivity : AppCompatActivity() {
 
         root.addView(mainCol)
         drawerHost = GlassSideDrawerHost(root, mainCol)
+        TvGlassUi.attachFocusOverlay(root, tokens, prefs.isFocusGlideEnabled())
         setContentView(root)
         refreshApps()
     }

@@ -66,5 +66,26 @@ class ThemeEngineTest {
         assertEquals(original.wallpaperStyle, restored.wallpaperStyle)
         assertEquals(original.glass.chromaticDispersion, restored.glass.chromaticDispersion, 0.001f)
         assertEquals(original.glass.cornerIllumination, restored.glass.cornerIllumination, 0.001f)
+        assertEquals(original.reduceMotion, restored.reduceMotion)
+        assertEquals(original.parallaxTilt, restored.parallaxTilt)
+    }
+
+    @Test
+    fun lowRamKeepsLightweightFocusAnimationsUnlessReduceMotionIsEnabled() {
+        val lowRamTokens = ThemeEngine.resolve(
+            config = ThemeConfig(reduceMotion = false, parallaxTilt = true),
+            apiLevel = 25,
+            lowRamMode = true
+        )
+        assertTrue(lowRamTokens.animationSpeed > 0f)
+        assertTrue(lowRamTokens.parallaxTilt)
+
+        val reduced = ThemeEngine.resolve(
+            config = ThemeConfig(reduceMotion = true, parallaxTilt = true),
+            apiLevel = 34,
+            lowRamMode = false
+        )
+        assertEquals(0f, reduced.animationSpeed, 0.001f)
+        assertEquals(false, reduced.parallaxTilt)
     }
 }

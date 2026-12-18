@@ -83,13 +83,15 @@ data class ThemeConfig(
     val preset: ThemePreset = ThemePreset.SHIBMA_LIQUID_GLASS,
     val isDark: Boolean = true,
     @ColorInt val customAccentColor: Int? = null,
-    val iconShape: IconShapePreset = IconShapePreset.ROUNDED,
+    val iconShape: IconShapePreset = IconShapePreset.SQUIRCLE,
     val fontChoice: FontChoice = FontChoice.DEFAULT_SANS,
     val wallpaperStyle: WallpaperStyle = WallpaperStyle.AMBIENT_ORBS,
     val customWallpaperUri: String? = null,
     val backgroundDimAlpha: Float = 0.35f,
     val animationSpeed: Float = 1.0f,
     val focusBorderWidthDp: Float = 2.4f,
+    val reduceMotion: Boolean = false,
+    val parallaxTilt: Boolean = true,
     val glass: GlassConfig = GlassConfig()
 ) {
     fun toJson(): String {
@@ -104,6 +106,8 @@ data class ThemeConfig(
         root.put("backgroundDimAlpha", backgroundDimAlpha.toDouble())
         root.put("animationSpeed", animationSpeed.toDouble())
         root.put("focusBorderWidthDp", focusBorderWidthDp.toDouble())
+        root.put("reduceMotion", reduceMotion)
+        root.put("parallaxTilt", parallaxTilt)
 
         val g = JSONObject()
         g.put("profileMode", glass.profileMode.name)
@@ -168,6 +172,8 @@ data class ThemeConfig(
                 backgroundDimAlpha = root.optDouble("backgroundDimAlpha", 0.35).toFloat().coerceIn(0f, 0.85f),
                 animationSpeed = root.optDouble("animationSpeed", 1.0).toFloat().coerceIn(0f, 2f),
                 focusBorderWidthDp = root.optDouble("focusBorderWidthDp", 2.4).toFloat().coerceIn(1f, 4.5f),
+                reduceMotion = root.optBoolean("reduceMotion", false),
+                parallaxTilt = root.optBoolean("parallaxTilt", true),
                 glass = parsedGlass
             )
         }
@@ -196,6 +202,9 @@ data class ThemeTokens(
     val customWallpaperUri: String?,
     val backgroundDimAlpha: Float,
     val animationSpeed: Float,
+    val reduceMotion: Boolean,
+    val parallaxTilt: Boolean,
+    val lowRamMode: Boolean,
     val glass: GlassConfig
 ) {
     val fontTypeface: Typeface
@@ -267,8 +276,15 @@ object ThemeEngine {
             config.customAccentColor ?: defaultAccentFor(config.preset)
         }
 
-        val surfaceAlpha = ((1f - effectiveGlass.transparency).coerceIn(0.15f, 0.92f) * 200f).toInt()
-        val focusedAlpha = (surfaceAlpha + 48).coerceAtMost(242)
+        val resolvedAnimSpeed = when {
+            config.reduceMotion -> 0f
+            lowRamMode -> config.animationSpeed.coerceIn(0.6f, 1.15f)
+            else -> config.animationSpeed
+        }
+        val enableParallax = !config.reduceMotion && config.parallaxTilt
+
+        val surfaceAlpha = ((1f - effectiveGlass.transparency).coerceIn(0.18f, 0.92f) * 204f).toInt()
+        val focusedAlpha = (surfaceAlpha + 48).coerceAtMost(244)
 
         val baseGlassTint = if (effectiveGlass.adaptiveWallpaperTint && wallpaperDominantColor != null) {
             blendArgbInt(effectiveGlass.glassTintColor, wallpaperDominantColor, 0.28f)
@@ -276,25 +292,25 @@ object ThemeEngine {
             effectiveGlass.glassTintColor
         }
 
-        val baseSurfaceDark = blendArgbInt(0xFF0E1422.toInt(), baseGlassTint, 0.45f)
+        val baseSurfaceDark = blendArgbInt(0xFF0C1220.toInt(), baseGlassTint, 0.45f)
         val rBase = (baseSurfaceDark ushr 16) and 0xFF
         val gBase = (baseSurfaceDark ushr 8) and 0xFF
         val bBase = baseSurfaceDark and 0xFF
         val glassSurfaceDark = argbInt(surfaceAlpha, rBase, gBase, bBase)
         val glassFocusedDark = argbInt(
             focusedAlpha,
-            (rBase + 18).coerceAtMost(255),
-            (gBase + 22).coerceAtMost(255),
-            (bBase + 32).coerceAtMost(255)
+            (rBase + 22).coerceAtMost(255),
+            (gBase + 26).coerceAtMost(255),
+            (bBase + 38).coerceAtMost(255)
         )
 
         return when (config.preset) {
             ThemePreset.SHIBMA_LIQUID_GLASS -> ThemeTokens(
                 preset = config.preset,
                 isDark = config.isDark,
-                backgroundColor = if (config.isDark) 0xFF050811.toInt() else 0xFFEAF0FA.toInt(),
-                surfaceColor = if (config.isDark) glassSurfaceDark else 0xB8FFFFFF.toInt(),
-                focusedSurfaceColor = if (config.isDark) glassFocusedDark else 0xECFFFFFF.toInt(),
+                backgroundColor = if (config.isDark) 0xFF050812.toInt() else 0xFFEAF0FA.toInt(),
+                surfaceColor = if (config.isDark) glassSurfaceDark else 0xBDFFFFFF.toInt(),
+                focusedSurfaceColor = if (config.isDark) glassFocusedDark else 0xF0FFFFFF.toInt(),
                 accentColor = adaptiveAccent,
                 secondaryAccentColor = 0xFFA855F7.toInt(),
                 primaryTextColor = if (config.isDark) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt(),
@@ -305,16 +321,19 @@ object ThemeEngine {
                 wallpaperStyle = config.wallpaperStyle,
                 customWallpaperUri = config.customWallpaperUri,
                 backgroundDimAlpha = config.backgroundDimAlpha,
-                animationSpeed = if (lowRamMode) 0f else config.animationSpeed,
+                animationSpeed = resolvedAnimSpeed,
+                reduceMotion = config.reduceMotion,
+                parallaxTilt = enableParallax,
+                lowRamMode = lowRamMode,
                 glass = effectiveGlass
             )
 
             ThemePreset.SHIBMA_MINIMAL -> ThemeTokens(
                 preset = config.preset,
                 isDark = config.isDark,
-                backgroundColor = if (config.isDark) 0xFF0D1017.toInt() else 0xFFF5F7FB.toInt(),
-                surfaceColor = if (config.isDark) 0xFF171C26.toInt() else 0xFFFFFFFF.toInt(),
-                focusedSurfaceColor = if (config.isDark) 0xFF242C3D.toInt() else 0xFFE4ECF8.toInt(),
+                backgroundColor = if (config.isDark) 0xFF0B0E15.toInt() else 0xFFF5F7FB.toInt(),
+                surfaceColor = if (config.isDark) 0xE6171C28.toInt() else 0xFFFFFFFF.toInt(),
+                focusedSurfaceColor = if (config.isDark) 0xFF252E42.toInt() else 0xFFE4ECF8.toInt(),
                 accentColor = adaptiveAccent,
                 secondaryAccentColor = 0xFF34D399.toInt(),
                 primaryTextColor = if (config.isDark) 0xFFF1F5F9.toInt() else 0xFF0F172A.toInt(),
@@ -325,20 +344,23 @@ object ThemeEngine {
                 wallpaperStyle = config.wallpaperStyle,
                 customWallpaperUri = config.customWallpaperUri,
                 backgroundDimAlpha = config.backgroundDimAlpha,
-                animationSpeed = if (lowRamMode) 0f else config.animationSpeed,
+                animationSpeed = resolvedAnimSpeed,
+                reduceMotion = config.reduceMotion,
+                parallaxTilt = enableParallax,
+                lowRamMode = lowRamMode,
                 glass = effectiveGlass.copy(
                     profile = GlassProfile.LEGACY_CANVAS,
-                    chromaticDispersion = (effectiveGlass.chromaticDispersion * 0.25f),
-                    reflectionIntensity = (effectiveGlass.reflectionIntensity * 0.25f)
+                    chromaticDispersion = (effectiveGlass.chromaticDispersion * 0.30f),
+                    reflectionIntensity = (effectiveGlass.reflectionIntensity * 0.35f)
                 )
             )
 
             ThemePreset.GOOGLE_TV -> ThemeTokens(
                 preset = config.preset,
                 isDark = true,
-                backgroundColor = 0xFF0E131F.toInt(),
-                surfaceColor = 0xD91B2335.toInt(),
-                focusedSurfaceColor = 0xFF283550.toInt(),
+                backgroundColor = 0xFF0D121E.toInt(),
+                surfaceColor = 0xD91B2336.toInt(),
+                focusedSurfaceColor = 0xFF293654.toInt(),
                 accentColor = config.customAccentColor ?: 0xFF8AB4F8.toInt(),
                 secondaryAccentColor = 0xFFC58AF9.toInt(),
                 primaryTextColor = 0xFFF1F3F4.toInt(),
@@ -349,36 +371,42 @@ object ThemeEngine {
                 wallpaperStyle = config.wallpaperStyle,
                 customWallpaperUri = config.customWallpaperUri,
                 backgroundDimAlpha = config.backgroundDimAlpha,
-                animationSpeed = if (lowRamMode) 0f else config.animationSpeed,
-                glass = effectiveGlass.copy(chromaticDispersion = effectiveGlass.chromaticDispersion * 0.4f)
+                animationSpeed = resolvedAnimSpeed,
+                reduceMotion = config.reduceMotion,
+                parallaxTilt = enableParallax,
+                lowRamMode = lowRamMode,
+                glass = effectiveGlass.copy(chromaticDispersion = effectiveGlass.chromaticDispersion * 0.45f)
             )
 
             ThemePreset.APPLE_TV -> ThemeTokens(
                 preset = config.preset,
                 isDark = config.isDark,
-                backgroundColor = if (config.isDark) 0xFF09090C.toInt() else 0xFFF2F2F7.toInt(),
-                surfaceColor = if (config.isDark) glassSurfaceDark else 0xCCF2F2F7.toInt(),
+                backgroundColor = if (config.isDark) 0xFF06070B.toInt() else 0xFFF2F2F7.toInt(),
+                surfaceColor = if (config.isDark) glassSurfaceDark else 0xD4FFFFFF.toInt(),
                 focusedSurfaceColor = if (config.isDark) glassFocusedDark else 0xFFFFFFFF.toInt(),
                 accentColor = config.customAccentColor ?: 0xFF0A84FF.toInt(),
                 secondaryAccentColor = 0xFF5E5CE6.toInt(),
                 primaryTextColor = if (config.isDark) 0xFFFFFFFF.toInt() else 0xFF1C1C1E.toInt(),
                 secondaryTextColor = if (config.isDark) 0xFFAEAEB2.toInt() else 0xFF636366.toInt(),
-                cornerRadiusDp = config.iconShape.cornerDp.coerceAtLeast(18f),
+                cornerRadiusDp = config.iconShape.cornerDp.coerceAtLeast(20f),
                 focusBorderWidthDp = config.focusBorderWidthDp,
                 fontChoice = config.fontChoice,
                 wallpaperStyle = config.wallpaperStyle,
                 customWallpaperUri = config.customWallpaperUri,
                 backgroundDimAlpha = config.backgroundDimAlpha,
-                animationSpeed = if (lowRamMode) 0f else config.animationSpeed,
+                animationSpeed = resolvedAnimSpeed,
+                reduceMotion = config.reduceMotion,
+                parallaxTilt = enableParallax,
+                lowRamMode = lowRamMode,
                 glass = effectiveGlass
             )
 
             ThemePreset.CYBERPUNK -> ThemeTokens(
                 preset = config.preset,
                 isDark = true,
-                backgroundColor = 0xFF080514.toInt(),
-                surfaceColor = 0x66170E2E,
-                focusedSurfaceColor = 0xB3281754.toInt(),
+                backgroundColor = 0xFF070414.toInt(),
+                surfaceColor = 0x6B180E32,
+                focusedSurfaceColor = 0xBA2A1858.toInt(),
                 accentColor = config.customAccentColor ?: 0xFF00F5D4.toInt(),
                 secondaryAccentColor = 0xFFFF2A85.toInt(),
                 primaryTextColor = 0xFFFDF4FF.toInt(),
@@ -389,7 +417,10 @@ object ThemeEngine {
                 wallpaperStyle = config.wallpaperStyle,
                 customWallpaperUri = config.customWallpaperUri,
                 backgroundDimAlpha = config.backgroundDimAlpha,
-                animationSpeed = if (lowRamMode) 0f else config.animationSpeed,
+                animationSpeed = resolvedAnimSpeed,
+                reduceMotion = config.reduceMotion,
+                parallaxTilt = enableParallax,
+                lowRamMode = lowRamMode,
                 glass = effectiveGlass.copy(
                     chromaticDispersion = (effectiveGlass.chromaticDispersion * 1.4f).coerceAtMost(2f),
                     edgeBrightness = 1.15f
@@ -400,8 +431,8 @@ object ThemeEngine {
                 preset = config.preset,
                 isDark = true,
                 backgroundColor = 0xFF000000.toInt(),
-                surfaceColor = 0xCC0B0B0E.toInt(),
-                focusedSurfaceColor = 0xFF17171E.toInt(),
+                surfaceColor = 0xD00B0B10.toInt(),
+                focusedSurfaceColor = 0xFF181822.toInt(),
                 accentColor = adaptiveAccent,
                 secondaryAccentColor = 0xFF818CF8.toInt(),
                 primaryTextColor = 0xFFFFFFFF.toInt(),
@@ -412,7 +443,10 @@ object ThemeEngine {
                 wallpaperStyle = config.wallpaperStyle,
                 customWallpaperUri = config.customWallpaperUri,
                 backgroundDimAlpha = config.backgroundDimAlpha,
-                animationSpeed = if (lowRamMode) 0f else config.animationSpeed,
+                animationSpeed = resolvedAnimSpeed,
+                reduceMotion = config.reduceMotion,
+                parallaxTilt = enableParallax,
+                lowRamMode = lowRamMode,
                 glass = effectiveGlass.copy(
                     profile = GlassProfile.LEGACY_CANVAS,
                     ambientGlow = 0.25f

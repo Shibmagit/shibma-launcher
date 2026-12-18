@@ -26,8 +26,10 @@ import com.shibma.launcher.core.design.ThemeConfig
 import com.shibma.launcher.core.design.ThemeEngine
 import com.shibma.launcher.core.design.ThemePreset
 import com.shibma.launcher.core.design.ThemeTokens
+import com.shibma.launcher.core.design.TvFocusGlideOverlay
 import com.shibma.launcher.core.design.TvGlassUi
 import com.shibma.launcher.core.design.TvIconKind
+import com.shibma.launcher.core.design.TvTransitions
 import com.shibma.launcher.core.design.TvVectorDrawable
 import com.shibma.launcher.core.design.WallpaperDecoder
 import com.shibma.launcher.core.design.WallpaperStyle
@@ -72,6 +74,7 @@ class ThemeStudioActivity : AppCompatActivity() {
     private lateinit var previewSub: TextView
     private lateinit var sectionContainer: LinearLayout
     private lateinit var drawerHost: GlassSideDrawerHost
+    private lateinit var focusOverlay: TvFocusGlideOverlay
 
     private val pickWallpaperLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@registerForActivityResult
@@ -214,6 +217,7 @@ class ThemeStudioActivity : AppCompatActivity() {
 
         rootFrame.addView(splitContent)
         drawerHost = GlassSideDrawerHost(rootFrame, splitContent)
+        focusOverlay = TvGlassUi.attachFocusOverlay(rootFrame, tokens, prefs.isFocusGlideEnabled())
         setContentView(rootFrame)
 
         applyThemeLive()
@@ -247,6 +251,9 @@ class ThemeStudioActivity : AppCompatActivity() {
         tokens = ThemeEngine.resolve(themeConfig, wallpaperDominantColor = wallpaperDominantColor, lowRamMode = lowRam)
 
         backdrop.applyTheme(tokens, wallpaper = decodedWp, lowRamMode = lowRam)
+        if (::focusOverlay.isInitialized) {
+            focusOverlay.applyTheme(tokens, enableGlide = prefs.isFocusGlideEnabled())
+        }
         previewCard.applyTheme(tokens, lowRamMode = lowRam)
         previewCard.setBrandTintColor(tokens.accentColor)
         previewIcon.setImageDrawable(TvVectorDrawable(TvIconKind.LIVE_TV, tokens.accentColor))
@@ -505,16 +512,57 @@ class ThemeStudioActivity : AppCompatActivity() {
         }
         sectionContainer.addView(sizeRow)
 
-        addHeading("Dashboard Elements")
-        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Clock & Date", "Display large light TV clock", prefs.showClockSection(), tokens, lowRam, TvIconKind.SCREENSAVER) { prefs.setShowClockSection(it) })
+        addHeading("Dashboard & Apple TV Showcase")
+        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Top Shelf Hero Spotlight", "Cinematic artwork & focused app stage at top", prefs.isHeroShowcaseEnabled(), tokens, lowRam, TvIconKind.LIVE_TV) { prefs.setHeroShowcaseEnabled(it) })
+        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Clock & Date", "Display crisp header clock", prefs.showClockSection(), tokens, lowRam, TvIconKind.SCREENSAVER) { prefs.setShowClockSection(it) })
         sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Network & RAM Status", "Real-time connection & free RAM readout", prefs.showStatusMetrics(), tokens, lowRam, TvIconKind.DEVICE) { prefs.setShowStatusMetrics(it) })
         sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Optional Weather", "Fetch current weather when online", prefs.showWeatherSection(), tokens, lowRam, TvIconKind.DISPLAY) { prefs.setShowWeatherSection(it) })
         sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Recently Opened Shelf", "Horizontal recent apps row", prefs.showRecentRow(), tokens, lowRam, TvIconKind.APPS_GRID) { prefs.setShowRecentRow(it) })
-        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Pinned Favourites Dock", "Keep favourite apps anchored at top", prefs.showDockSection(), tokens, lowRam, TvIconKind.STAR) { prefs.setShowDockSection(it) })
+        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Top Shelf Dock", "Keep favourite apps anchored at top", prefs.showDockSection(), tokens, lowRam, TvIconKind.STAR) { prefs.setShowDockSection(it) })
     }
 
     private fun buildNavigationSection() {
-        addHeading("D-Pad Focus & Transitions")
+        addHeading("D-Pad Focus & Apple TV Motion")
+        sectionContainer.addView(
+            TvGlassUi.makeToggleRow(
+                context = this,
+                title = "Gliding Selection Halo",
+                subtitle = "Smooth zero-RAM lens glides between menus & app cards",
+                initialChecked = prefs.isFocusGlideEnabled(),
+                tokens = tokens,
+                lowRam = lowRam,
+                iconKind = TvIconKind.STAR
+            ) { v ->
+                prefs.setFocusGlideEnabled(v)
+                applyThemeLive()
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeToggleRow(
+                context = this,
+                title = "Parallax Card Lift",
+                subtitle = "Subtle elevation lift when focusing a glass card",
+                initialChecked = themeConfig.parallaxTilt,
+                tokens = tokens,
+                lowRam = lowRam,
+                iconKind = TvIconKind.DISPLAY
+            ) { v ->
+                updateThemeConfig { it.copy(parallaxTilt = v) }
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeToggleRow(
+                context = this,
+                title = "Reduce Motion (Instant Snap)",
+                subtitle = "Disable card zoom, glints & slide transitions",
+                initialChecked = themeConfig.reduceMotion,
+                tokens = tokens,
+                lowRam = lowRam,
+                iconKind = TvIconKind.BOOST
+            ) { v ->
+                updateThemeConfig { it.copy(reduceMotion = v) }
+            }
+        )
         sectionContainer.addView(
             TvGlassUi.makeSliderRow(
                 this,
@@ -555,7 +603,7 @@ class ThemeStudioActivity : AppCompatActivity() {
                 tokens = tokens,
                 lowRam = lowRam
             ) {
-                startActivity(Intent(this, InputSettingsActivity::class.java))
+                TvTransitions.startActivitySmooth(this, Intent(this, InputSettingsActivity::class.java))
             }
         )
     }

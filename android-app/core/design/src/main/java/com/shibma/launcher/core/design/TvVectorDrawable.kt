@@ -30,7 +30,20 @@ enum class TvIconKind {
     STAR,
     LOCK,
     CHECK,
-    CHEVRON_RIGHT
+    CHEVRON_RIGHT,
+    HOME,
+    CONTROL_CENTER,
+    VOLUME_UP,
+    VOLUME_DOWN,
+    MUTE,
+    PLAY_PAUSE,
+    NEXT,
+    BOOST,
+    TIMER,
+    FOLDER,
+    PLUS,
+    MOVE_LEFT,
+    MOVE_RIGHT
 }
 
 /**
@@ -207,8 +220,20 @@ class TvVectorDrawable(
             }
 
             TvIconKind.STAR -> {
-                canvas.drawCircle(x(0.50f), y(0.50f), s * 0.28f, strokePaint)
-                canvas.drawCircle(x(0.50f), y(0.50f), s * 0.11f, fillPaint)
+                path.reset()
+                val cx = 0.50f
+                val cy = 0.51f
+                val outerR = 0.36f
+                val innerR = 0.16f
+                for (i in 0 until 10) {
+                    val angle = Math.toRadians(-90.0 + i * 36.0)
+                    val r = if (i % 2 == 0) outerR else innerR
+                    val px = x(cx + (kotlin.math.cos(angle) * r).toFloat())
+                    val py = y(cy + (kotlin.math.sin(angle) * r).toFloat())
+                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                }
+                path.close()
+                canvas.drawPath(path, strokePaint)
             }
 
             TvIconKind.LOCK -> {
@@ -226,6 +251,119 @@ class TvVectorDrawable(
             TvIconKind.CHEVRON_RIGHT -> {
                 canvas.drawLine(x(0.38f), y(0.24f), x(0.66f), y(0.50f), strokePaint)
                 canvas.drawLine(x(0.66f), y(0.50f), x(0.38f), y(0.76f), strokePaint)
+            }
+
+            TvIconKind.HOME -> {
+                path.reset()
+                path.moveTo(x(0.16f), y(0.48f))
+                path.lineTo(x(0.50f), y(0.16f))
+                path.lineTo(x(0.84f), y(0.48f))
+                canvas.drawPath(path, strokePaint)
+                rect.set(x(0.24f), y(0.46f), x(0.76f), y(0.84f))
+                canvas.drawRoundRect(rect, s * 0.08f, s * 0.08f, strokePaint)
+            }
+
+            TvIconKind.CONTROL_CENTER -> {
+                rect.set(x(0.14f), y(0.20f), x(0.86f), y(0.44f))
+                canvas.drawRoundRect(rect, s * 0.12f, s * 0.12f, strokePaint)
+                canvas.drawCircle(x(0.32f), y(0.32f), s * 0.07f, fillPaint)
+                rect.set(x(0.14f), y(0.56f), x(0.86f), y(0.80f))
+                canvas.drawRoundRect(rect, s * 0.12f, s * 0.12f, strokePaint)
+                canvas.drawCircle(x(0.68f), y(0.68f), s * 0.07f, fillPaint)
+            }
+
+            TvIconKind.VOLUME_UP -> {
+                path.reset()
+                path.moveTo(x(0.16f), y(0.40f)); path.lineTo(x(0.32f), y(0.40f))
+                path.lineTo(x(0.52f), y(0.22f)); path.lineTo(x(0.52f), y(0.78f))
+                path.lineTo(x(0.32f), y(0.60f)); path.lineTo(x(0.16f), y(0.60f)); path.close()
+                canvas.drawPath(path, strokePaint)
+                rect.set(x(0.46f), y(0.32f), x(0.76f), y(0.68f))
+                canvas.drawArc(rect, -52f, 104f, false, strokePaint)
+                rect.set(x(0.42f), y(0.20f), x(0.88f), y(0.80f))
+                canvas.drawArc(rect, -52f, 104f, false, strokePaint)
+            }
+
+            TvIconKind.VOLUME_DOWN -> {
+                path.reset()
+                path.moveTo(x(0.18f), y(0.40f)); path.lineTo(x(0.34f), y(0.40f))
+                path.lineTo(x(0.54f), y(0.22f)); path.lineTo(x(0.54f), y(0.78f))
+                path.lineTo(x(0.34f), y(0.60f)); path.lineTo(x(0.18f), y(0.60f)); path.close()
+                canvas.drawPath(path, strokePaint)
+                rect.set(x(0.50f), y(0.32f), x(0.80f), y(0.68f))
+                canvas.drawArc(rect, -48f, 96f, false, strokePaint)
+            }
+
+            TvIconKind.MUTE -> {
+                path.reset()
+                path.moveTo(x(0.16f), y(0.40f)); path.lineTo(x(0.32f), y(0.40f))
+                path.lineTo(x(0.50f), y(0.22f)); path.lineTo(x(0.50f), y(0.78f))
+                path.lineTo(x(0.32f), y(0.60f)); path.lineTo(x(0.16f), y(0.60f)); path.close()
+                canvas.drawPath(path, strokePaint)
+                canvas.drawLine(x(0.64f), y(0.36f), x(0.86f), y(0.64f), strokePaint)
+                canvas.drawLine(x(0.86f), y(0.36f), x(0.64f), y(0.64f), strokePaint)
+            }
+
+            TvIconKind.PLAY_PAUSE -> {
+                path.reset()
+                path.moveTo(x(0.18f), y(0.26f)); path.lineTo(x(0.48f), y(0.50f)); path.lineTo(x(0.18f), y(0.74f)); path.close()
+                canvas.drawPath(path, fillPaint)
+                canvas.drawLine(x(0.62f), y(0.28f), x(0.62f), y(0.72f), strokePaint)
+                canvas.drawLine(x(0.80f), y(0.28f), x(0.80f), y(0.72f), strokePaint)
+            }
+
+            TvIconKind.NEXT -> {
+                path.reset()
+                path.moveTo(x(0.18f), y(0.26f)); path.lineTo(x(0.54f), y(0.50f)); path.lineTo(x(0.18f), y(0.74f)); path.close()
+                canvas.drawPath(path, fillPaint)
+                canvas.drawLine(x(0.62f), y(0.26f), x(0.62f), y(0.74f), strokePaint)
+                canvas.drawLine(x(0.80f), y(0.26f), x(0.80f), y(0.74f), strokePaint)
+            }
+
+            TvIconKind.BOOST -> {
+                path.reset()
+                path.moveTo(x(0.56f), y(0.12f))
+                path.lineTo(x(0.26f), y(0.54f))
+                path.lineTo(x(0.48f), y(0.54f))
+                path.lineTo(x(0.42f), y(0.88f))
+                path.lineTo(x(0.74f), y(0.44f))
+                path.lineTo(x(0.52f), y(0.44f))
+                path.close()
+                canvas.drawPath(path, fillPaint)
+            }
+
+            TvIconKind.TIMER -> {
+                canvas.drawLine(x(0.40f), y(0.12f), x(0.60f), y(0.12f), strokePaint)
+                canvas.drawCircle(x(0.50f), y(0.56f), s * 0.30f, strokePaint)
+                canvas.drawLine(x(0.50f), y(0.56f), x(0.50f), y(0.36f), strokePaint)
+                canvas.drawLine(x(0.50f), y(0.56f), x(0.66f), y(0.56f), strokePaint)
+            }
+
+            TvIconKind.FOLDER -> {
+                path.reset()
+                path.moveTo(x(0.14f), y(0.24f))
+                path.lineTo(x(0.42f), y(0.24f))
+                path.lineTo(x(0.50f), y(0.34f))
+                path.lineTo(x(0.86f), y(0.34f))
+                path.lineTo(x(0.86f), y(0.80f))
+                path.lineTo(x(0.14f), y(0.80f))
+                path.close()
+                canvas.drawPath(path, strokePaint)
+            }
+
+            TvIconKind.PLUS -> {
+                canvas.drawLine(x(0.50f), y(0.20f), x(0.50f), y(0.80f), strokePaint)
+                canvas.drawLine(x(0.20f), y(0.50f), x(0.80f), y(0.50f), strokePaint)
+            }
+
+            TvIconKind.MOVE_LEFT -> {
+                canvas.drawLine(x(0.66f), y(0.24f), x(0.34f), y(0.50f), strokePaint)
+                canvas.drawLine(x(0.34f), y(0.50f), x(0.66f), y(0.76f), strokePaint)
+            }
+
+            TvIconKind.MOVE_RIGHT -> {
+                canvas.drawLine(x(0.34f), y(0.24f), x(0.66f), y(0.50f), strokePaint)
+                canvas.drawLine(x(0.66f), y(0.50f), x(0.34f), y(0.76f), strokePaint)
             }
         }
     }

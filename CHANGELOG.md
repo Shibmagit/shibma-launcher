@@ -2,6 +2,22 @@
 
 All notable changes to **Shibma Launcher** are documented in this file.
 
+## [v1.2.0] — Apple tvOS Liquid Glass Engine, Gliding Focus & Control Center
+
+### Added & Redesigned
+- **Next-Gen Optical Liquid Glass & Tactile Physics (`:core:design`):**
+  - Fixed `LiquidGlassCardView` child clipping via `dispatchDraw` `clipPath` so Leanback banners and 2-tone brand tiles sit cleanly inside smooth squircle bevels without leaking sharp corners.
+  - Added multi-layer optical cross-section rendering: convex top-left `RadialGradient` specular dome, dark inner sub-surface recess hairline, outer prismatic bevel dispersion, feathered focus halos, crisp `0.958x` OK/touch press compression, and one-shot `460ms` arrival glint sweeps (zero idle CPU waste).
+  - Kept lightweight GPU focus scale, parallax lift, and gliding selection transitions enabled even on 1 GB RAM hardware (`Low RAM Mode`), adding a dedicated `Reduce Motion` toggle for instant snap mode.
+  - Built zero-RAM **`TvFocusGlideOverlay`** (~1 KB memory footprint, zero offscreen bitmaps) so selection highlights smoothly morph and glide between top capsule tabs, Top Shelf tiles, app grid items, and side drawer controls across every screen.
+- **Apple tvOS Home, Top Shelf Showcase & Aerial Ambient (`:feature:home`):**
+  - Added floating **`GlassSegmentedNavBar`** top capsule (`Home`, `Apps`, `Live TV`, `Store`, `Studio`, `Tools`) with an animated frosted active highlight pill.
+  - Added panoramic **Top Shelf Hero Showcase Stage** displaying the focused app's artwork preview, metadata, reactive studio lighting backdrop, and direct `Launch / Options / Aerial` actions.
+  - Upgraded non-banner app cards (`AppTileAdapter`) with harmonious 2-tone brand mesh gradients and radial icon backlight discs.
+  - Added Apple TV **`TvControlCenter`** drawer with 2×2 Quick Tiles (`Live TV`, `Aerial Mode`, `Wi-Fi`, `Bluetooth`), live **TV Audio Volume & Media Remote Bar**, **One-Tap RAM Booster** (`LowRamMonitor.boostMemoryNow`), **Sleep Timer** (`Off / 15m / 30m / 60m`), and **Gliding Focus** toggle.
+  - Added custom App Folder creation (`+ Folder`) and **Move Left / Move Right** custom Top Shelf ordering.
+  - Upgraded `ScreensaverActivity` into an Apple TV **Aerial Horizon** ambient screensaver with fluid animated aurora waves, lightweight starfield motes, and `76sp` ultra-light editorial typography.
+
 ## [v1.1.0] — Flagship TV UI & Optical Liquid Glass Redesign
 
 ### Changed & Improved

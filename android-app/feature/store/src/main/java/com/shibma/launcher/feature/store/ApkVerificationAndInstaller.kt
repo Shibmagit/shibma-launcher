@@ -254,7 +254,7 @@ object LauncherUpdateFlow {
         val notes = info.notes.ifBlank { "New improvements & fixes available on GitHub Releases." }
         val message = "Installed: v${info.currentVersion}\nAvailable: ${info.latestTag}\n\n$notes"
 
-        AlertDialog.Builder(activity)
+        AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle("Shibma Update Available (${info.latestTag})")
             .setMessage(message)
             .setPositiveButton("Download & Update") { _, _ ->
@@ -279,7 +279,7 @@ object LauncherUpdateFlow {
             max = 100
             setPadding(40, 24, 40, 8)
         }
-        val dlg = AlertDialog.Builder(activity)
+        val dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle("Downloading Shibma $tag…")
             .setView(bar)
             .setCancelable(false)
@@ -306,7 +306,7 @@ object LauncherUpdateFlow {
                         installedCert.equals(report.signatureCertSha256Full, ignoreCase = true)
 
                     if (!certMatches) {
-                        AlertDialog.Builder(activity)
+                        AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
                             .setTitle("Signing Certificate Mismatch")
                             .setMessage(
                                 "The downloaded APK has a different signing certificate than your currently installed Shibma Launcher.\n\n" +

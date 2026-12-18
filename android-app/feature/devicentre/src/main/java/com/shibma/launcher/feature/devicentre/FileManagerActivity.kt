@@ -127,6 +127,7 @@ class FileManagerActivity : AppCompatActivity() {
 
         rootFrame.addView(mainCol)
         drawerHost = GlassSideDrawerHost(rootFrame, mainCol)
+        TvGlassUi.attachFocusOverlay(rootFrame, tokens, prefs.isFocusGlideEnabled())
         setContentView(rootFrame)
 
         ensureStoragePermissionAndLoad()

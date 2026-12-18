@@ -19,11 +19,11 @@ import android.view.animation.LinearInterpolator
 import androidx.core.graphics.ColorUtils
 
 /**
- * Full-screen adaptive wallpaper & ambient gradient backdrop view.
+ * Full-screen Apple TV / Optical cinema backdrop view.
  *
- * - Legacy Glass (API 24+): hardware-accelerated Canvas aurora orbs / grid or downsampled wallpaper
- * - Advanced Glass (API 31+): optionally applies real GPU RenderEffect blur to the backdrop layer
- * - Low RAM Mode: freezes orbital drift cleanly with zero Animator overhead
+ * - Legacy Glass (API 24+): hardware-accelerated Canvas aurora mesh, radial studio key light, and soft edge vignette
+ * - Advanced Glass (API 31+): applies GPU RenderEffect blur over custom wallpapers when enabled
+ * - Low RAM Mode: zero background drift loops while preserving reactive brand color crossfades
  */
 class LiquidGlassBackdropView @JvmOverloads constructor(
     context: Context,
@@ -41,6 +41,7 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val srcRect = Rect()
     private val dstRect = Rect()
@@ -62,13 +63,13 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
         if (target == dynamicFocusAccent) return
         dynamicFocusAccent = color
         focusColorAnimator?.cancel()
-        if (lowRamMode || tokens.animationSpeed <= 0f) {
+        if (tokens.reduceMotion || tokens.animationSpeed <= 0f) {
             activeGlowColor = target
             invalidate()
             return
         }
         focusColorAnimator = ValueAnimator.ofObject(ArgbEvaluator(), activeGlowColor, target).apply {
-            duration = 320L
+            duration = if (lowRamMode) 220L else 360L
             addUpdateListener { anim ->
                 activeGlowColor = anim.animatedValue as Int
                 invalidate()
@@ -94,6 +95,7 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
 
     private fun updateDriftAnimation(lowRamMode: Boolean) {
         val shouldAnimate = !lowRamMode &&
+            !tokens.reduceMotion &&
             isAttachedToWindow &&
             visibility == View.VISIBLE &&
             tokens.animationSpeed > 0.05f &&
@@ -107,7 +109,7 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
         }
         if (driftAnimator?.isRunning == true) return
         driftAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = (16000f / tokens.animationSpeed.coerceIn(0.3f, 2f)).toLong()
+            duration = (18000f / tokens.animationSpeed.coerceIn(0.3f, 2f)).toLong()
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.REVERSE
             interpolator = LinearInterpolator()
@@ -121,7 +123,7 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        updateDriftAnimation(lowRamMode = tokens.animationSpeed <= 0f)
+        updateDriftAnimation(lowRamMode = tokens.lowRamMode)
     }
 
     override fun onDetachedFromWindow() {
@@ -143,6 +145,7 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
             canvas.drawBitmap(wp, srcRect, dstRect, bgPaint)
             val dimAlpha = (tokens.backgroundDimAlpha.coerceIn(0f, 0.9f) * 255f).toInt()
             canvas.drawColor(Color.argb(dimAlpha, 0, 0, 0))
+            drawCinemaVignette(canvas)
             return
         }
 
@@ -159,18 +162,18 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
                     h,
                     intArrayOf(
                         tokens.backgroundColor,
-                        ColorUtils.setAlphaComponent(tokens.accentColor, (78 * glow).toInt().coerceIn(0, 180)),
-                        ColorUtils.setAlphaComponent(tokens.secondaryAccentColor, (64 * glow).toInt().coerceIn(0, 160)),
+                        ColorUtils.setAlphaComponent(activeGlowColor, (90 * glow).toInt().coerceIn(0, 195)),
+                        ColorUtils.setAlphaComponent(tokens.secondaryAccentColor, (72 * glow).toInt().coerceIn(0, 170)),
                         tokens.backgroundColor
                     ),
-                    null,
+                    floatArrayOf(0f, 0.36f, 0.68f, 1f),
                     Shader.TileMode.CLAMP
                 )
                 canvas.drawRect(0f, 0f, w, h, bgPaint)
                 bgPaint.shader = null
             }
             WallpaperStyle.CYBER_GRID -> {
-                drawOrb(canvas, w * 0.2f, h * 0.2f, w * 0.48f, ColorUtils.setAlphaComponent(tokens.accentColor, (85 * glow).toInt().coerceIn(0, 190)))
+                drawOrb(canvas, w * 0.2f, h * 0.22f, w * 0.48f, ColorUtils.setAlphaComponent(activeGlowColor, (92 * glow).toInt().coerceIn(0, 195)))
                 drawOrb(canvas, w * 0.8f, h * 0.78f, w * 0.52f, ColorUtils.setAlphaComponent(tokens.secondaryAccentColor, (80 * glow).toInt().coerceIn(0, 180)))
                 gridPaint.color = ColorUtils.setAlphaComponent(tokens.accentColor, 34)
                 gridPaint.strokeWidth = 1f * resources.displayMetrics.density
@@ -187,17 +190,38 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
                 }
             }
             WallpaperStyle.AMBIENT_ORBS, WallpaperStyle.CUSTOM_IMAGE -> {
-                val c1x = w * (0.16f + 0.16f * driftPhase)
-                val c1y = h * (0.20f + 0.08f * driftPhase)
-                val c2x = w * (0.84f - 0.18f * driftPhase)
-                val c2y = h * (0.58f - 0.10f * driftPhase)
-                val c3x = w * (0.40f + 0.22f * driftPhase)
-                val c3y = h * 0.86f
-                drawOrb(canvas, c1x, c1y, w * 0.56f, ColorUtils.setAlphaComponent(activeGlowColor, (108 * glow).toInt().coerceIn(0, 210)))
-                drawOrb(canvas, c2x, c2y, w * 0.58f, ColorUtils.setAlphaComponent(tokens.secondaryAccentColor, (86 * glow).toInt().coerceIn(0, 190)))
-                drawOrb(canvas, c3x, c3y, w * 0.48f, ColorUtils.setAlphaComponent(activeGlowColor, (68 * glow).toInt().coerceIn(0, 165)))
+                // Apple TV top studio keylight wash behind Top Shelf
+                val c1x = w * (0.20f + 0.14f * driftPhase)
+                val c1y = h * (0.16f + 0.06f * driftPhase)
+                val c2x = w * (0.82f - 0.16f * driftPhase)
+                val c2y = h * (0.54f - 0.10f * driftPhase)
+                val c3x = w * (0.44f + 0.18f * driftPhase)
+                val c3y = h * 0.88f
+                drawOrb(canvas, c1x, c1y, w * 0.62f, ColorUtils.setAlphaComponent(activeGlowColor, (118 * glow).toInt().coerceIn(0, 215)))
+                drawOrb(canvas, c2x, c2y, w * 0.56f, ColorUtils.setAlphaComponent(tokens.secondaryAccentColor, (88 * glow).toInt().coerceIn(0, 185)))
+                drawOrb(canvas, c3x, c3y, w * 0.50f, ColorUtils.setAlphaComponent(activeGlowColor, (66 * glow).toInt().coerceIn(0, 160)))
             }
         }
+        drawCinemaVignette(canvas)
+    }
+
+    private fun drawCinemaVignette(canvas: Canvas) {
+        if (!tokens.isDark) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        vignettePaint.shader = RadialGradient(
+            w * 0.5f,
+            h * 0.42f,
+            w.coerceAtLeast(h) * 0.78f,
+            intArrayOf(
+                Color.TRANSPARENT,
+                Color.argb(60, 2, 4, 10),
+                Color.argb(145, 2, 3, 8)
+            ),
+            floatArrayOf(0.45f, 0.82f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, vignettePaint)
     }
 
     private fun drawOrb(canvas: Canvas, cx: Float, cy: Float, radius: Float, centerColor: Int) {

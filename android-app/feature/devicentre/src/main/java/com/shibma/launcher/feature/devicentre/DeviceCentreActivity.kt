@@ -142,6 +142,7 @@ class DeviceCentreActivity : AppCompatActivity() {
         rightScroll.addView(actionsCol)
         mainSplit.addView(rightScroll)
         rootFrame.addView(mainSplit)
+        TvGlassUi.attachFocusOverlay(rootFrame, tokens, prefs.isFocusGlideEnabled())
         setContentView(rootFrame)
 
         populateTelemetry()

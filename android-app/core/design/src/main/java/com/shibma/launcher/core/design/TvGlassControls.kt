@@ -1,10 +1,15 @@
 package com.shibma.launcher.core.design
 
+import android.animation.ValueAnimator
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextUtils
 import android.view.Gravity
@@ -12,6 +17,8 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -21,10 +28,26 @@ import android.widget.TextView
 import androidx.annotation.ColorInt
 
 /**
- * Reusable 10-foot Liquid Glass TV controls shared across Home, Theme Studio,
+ * Reusable Apple tvOS / Liquid Glass TV controls shared across Home, Theme Studio,
  * Shibma Store, Device Centre, File Manager & Remote Settings.
  */
 object TvGlassUi {
+
+    fun attachFocusOverlay(
+        rootFrame: FrameLayout,
+        tokens: ThemeTokens,
+        enabled: Boolean = true
+    ): TvFocusGlideOverlay {
+        val overlay = TvFocusGlideOverlay(rootFrame.context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            applyTheme(tokens, enableGlide = enabled)
+        }
+        rootFrame.addView(overlay)
+        return overlay
+    }
 
     fun makeIconPill(
         context: Context,
@@ -41,7 +64,7 @@ object TvGlassUi {
         val card = LiquidGlassCardView(context).apply {
             isFocusable = true
             isClickable = true
-            setCornerRadiusDp(20f)
+            setCornerRadiusDp(22f)
             applyTheme(tokens, lowRam)
             if (highlighted) {
                 setBrandTintColor(tokens.accentColor)
@@ -62,16 +85,18 @@ object TvGlassUi {
         if (iconKind != null) {
             row.addView(ImageView(context).apply {
                 setImageDrawable(TvVectorDrawable(iconKind, if (highlighted) tokens.accentColor else tokens.primaryTextColor))
-                layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(7) }
+                layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(7) }
             })
         }
-        row.addView(TextView(context).apply {
-            text = label
-            textSize = 12.5f
-            typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
-            setTextColor(if (highlighted) tokens.accentColor else tokens.primaryTextColor)
-            maxLines = 1
-        })
+        if (label.isNotBlank()) {
+            row.addView(TextView(context).apply {
+                text = label
+                textSize = 12.5f
+                typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
+                setTextColor(if (highlighted) tokens.accentColor else tokens.primaryTextColor)
+                maxLines = 1
+            })
+        }
         card.addView(row)
         return card
     }
@@ -90,8 +115,8 @@ object TvGlassUi {
         fun dp(v: Int): Int = (v * d).toInt()
 
         var checked = initialChecked
-        val switchView = GlassPillSwitchView(context, tokens.accentColor).apply {
-            setChecked(checked)
+        val switchView = GlassPillSwitchView(context, tokens.accentColor, !tokens.reduceMotion).apply {
+            setChecked(checked, animate = false)
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(26))
         }
 
@@ -107,7 +132,7 @@ object TvGlassUi {
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener {
                 checked = !checked
-                switchView.setChecked(checked)
+                switchView.setChecked(checked, animate = !tokens.reduceMotion)
                 onToggle(checked)
             }
         }
@@ -217,7 +242,6 @@ object TvGlassUi {
             false
         }
         card.setOnClickListener {
-            // Allows single OK tap to step forward cleanly with wrap-around for touchless remotes
             val next = if (value + step > max) min else value + step
             commit(next)
         }
@@ -263,7 +287,7 @@ object TvGlassUi {
         val card = LiquidGlassCardView(context).apply {
             isFocusable = true
             isClickable = true
-            setCornerRadiusDp(15f)
+            setCornerRadiusDp(16f)
             applyTheme(tokens, lowRam)
             if (selected) {
                 setBrandTintColor(tokens.accentColor)
@@ -320,10 +344,218 @@ object TvGlassUi {
     }
 }
 
+object TvTransitions {
+    @Suppress("DEPRECATION")
+    fun startActivitySmooth(activity: Activity, intent: Intent) {
+        activity.startActivity(intent)
+        activity.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }
+
+    @Suppress("DEPRECATION")
+    fun finishSmooth(activity: Activity) {
+        activity.finish()
+        activity.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }
+}
+
+data class NavTabItem(
+    val id: String,
+    val label: String,
+    val icon: TvIconKind? = null
+)
+
 /**
- * Slides open a translucent Liquid Glass side drawer on the right edge of [hostFrame],
- * trapping D-pad focus cleanly and blocking background scroll while visible.
+ * Apple tvOS-style top floating translucent glass capsule bar with an internal
+ * smoothly gliding frosted selection pill across tabs.
  */
+class GlassSegmentedNavBar(context: Context) : LinearLayout(context) {
+
+    private var tokens: ThemeTokens = ThemeEngine.resolve()
+    private var animateSlide = true
+    private var activeIndex = 0
+    private var tabViews: List<LinearLayout> = emptyList()
+    private var onSelectListener: ((Int, NavTabItem) -> Unit)? = null
+
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val pillRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val outerRect = RectF()
+    private val indicatorRect = RectF()
+    private val animFrom = RectF()
+    private val animTo = RectF()
+    private var pillAnimator: ValueAnimator? = null
+    private val easeOut = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setWillNotDraw(false)
+        clipToPadding = false
+        val d = resources.displayMetrics.density
+        val padH = (6 * d).toInt()
+        val padV = (5 * d).toInt()
+        setPadding(padH, padV, padH, padV)
+    }
+
+    fun setTabs(
+        items: List<NavTabItem>,
+        selectedIndex: Int,
+        newTokens: ThemeTokens,
+        onSelect: (Int, NavTabItem) -> Unit
+    ) {
+        tokens = newTokens
+        animateSlide = !newTokens.reduceMotion && newTokens.animationSpeed > 0f
+        onSelectListener = onSelect
+        activeIndex = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+
+        val d = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * d).toInt()
+
+        removeAllViews()
+        val created = ArrayList<LinearLayout>(items.size)
+        items.forEachIndexed { idx, item ->
+            val tabBox = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER
+                isFocusable = true
+                isClickable = true
+                setPadding(dp(13), dp(6), dp(13), dp(6))
+                layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    if (idx > 0) marginStart = dp(2)
+                }
+            }
+            if (item.icon != null) {
+                tabBox.addView(ImageView(context).apply {
+                    layoutParams = LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(6) }
+                })
+            }
+            tabBox.addView(TextView(context).apply {
+                text = item.label
+                textSize = 12.5f
+                typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
+                maxLines = 1
+            })
+            tabBox.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) {
+                    glideIndicatorToIndex(idx, animate = true)
+                } else if (!hasFocus()) {
+                    glideIndicatorToIndex(activeIndex, animate = true)
+                }
+                refreshTabTextColors(if (hasFocus) idx else activeIndex, items)
+            }
+            tabBox.setOnClickListener {
+                activeIndex = idx
+                glideIndicatorToIndex(idx, animate = true)
+                refreshTabTextColors(idx, items)
+                onSelectListener?.invoke(idx, item)
+            }
+            created.add(tabBox)
+            addView(tabBox)
+        }
+        tabViews = created
+        refreshTabTextColors(activeIndex, items)
+        rebuildPaints()
+        post { glideIndicatorToIndex(activeIndex, animate = false) }
+    }
+
+    fun setActiveIndex(index: Int, items: List<NavTabItem>) {
+        if (items.isEmpty()) return
+        activeIndex = index.coerceIn(0, items.lastIndex)
+        refreshTabTextColors(activeIndex, items)
+        post { glideIndicatorToIndex(activeIndex, animate = true) }
+    }
+
+    private fun refreshTabTextColors(highlightIdx: Int, items: List<NavTabItem>) {
+        tabViews.forEachIndexed { idx, box ->
+            val active = idx == highlightIdx
+            val tint = if (active) Color.WHITE else tokens.secondaryTextColor
+            val icon = items.getOrNull(idx)?.icon
+            var childIdx = 0
+            if (icon != null && box.childCount > 1) {
+                (box.getChildAt(0) as? ImageView)?.setImageDrawable(TvVectorDrawable(icon, if (active) tokens.accentColor else tint))
+                childIdx = 1
+            }
+            (box.getChildAt(childIdx) as? TextView)?.setTextColor(if (active && !tokens.isDark) tokens.primaryTextColor else tint)
+        }
+    }
+
+    private fun glideIndicatorToIndex(idx: Int, animate: Boolean) {
+        val target = tabViews.getOrNull(idx) ?: return
+        if (target.width <= 0 || target.height <= 0) return
+        val dest = RectF(
+            target.left.toFloat(),
+            target.top.toFloat(),
+            target.right.toFloat(),
+            target.bottom.toFloat()
+        )
+        if (!animate || !animateSlide || indicatorRect.isEmpty) {
+            pillAnimator?.cancel()
+            indicatorRect.set(dest)
+            rebuildPaints()
+            invalidate()
+            return
+        }
+        animFrom.set(indicatorRect)
+        animTo.set(dest)
+        pillAnimator?.cancel()
+        val speed = tokens.animationSpeed.coerceIn(0.6f, 1.8f)
+        pillAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = (165f / speed).toLong()
+            interpolator = easeOut
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                indicatorRect.set(
+                    animFrom.left + (animTo.left - animFrom.left) * t,
+                    animFrom.top + (animTo.top - animFrom.top) * t,
+                    animFrom.right + (animTo.right - animFrom.right) * t,
+                    animFrom.bottom + (animTo.bottom - animFrom.bottom) * t
+                )
+                rebuildPaints()
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    private fun rebuildPaints() {
+        val d = resources.displayMetrics.density
+        bgPaint.color = if (tokens.isDark) Color.argb(135, 16, 22, 36) else Color.argb(200, 255, 255, 255)
+        rimPaint.strokeWidth = 1.1f * d
+        rimPaint.color = Color.argb(if (tokens.isDark) 78 else 185, 255, 255, 255)
+
+        if (!indicatorRect.isEmpty) {
+            val cTop = if (tokens.isDark) Color.argb(95, 255, 255, 255) else Color.argb(235, 255, 255, 255)
+            val cBot = Color.argb(if (tokens.isDark) 42 else 180, Color.red(tokens.accentColor), Color.green(tokens.accentColor), Color.blue(tokens.accentColor))
+            pillPaint.shader = LinearGradient(indicatorRect.left, indicatorRect.top, indicatorRect.right, indicatorRect.bottom, cTop, cBot, Shader.TileMode.CLAMP)
+            pillRimPaint.strokeWidth = 1.2f * d
+            pillRimPaint.color = Color.argb(if (tokens.isDark) 145 else 220, 255, 255, 255)
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        rebuildPaints()
+        post { glideIndicatorToIndex(activeIndex, animate = false) }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
+        val d = resources.displayMetrics.density
+        val pad = 1f * d
+        outerRect.set(pad, pad, width - pad, height - pad)
+        val outerR = outerRect.height() * 0.5f
+        canvas.drawRoundRect(outerRect, outerR, outerR, bgPaint)
+        canvas.drawRoundRect(outerRect, outerR, outerR, rimPaint)
+        if (!indicatorRect.isEmpty) {
+            val ir = indicatorRect.height() * 0.5f
+            canvas.drawRoundRect(indicatorRect, ir, ir, pillPaint)
+            canvas.drawRoundRect(indicatorRect, ir, ir, pillRimPaint)
+        }
+        super.onDraw(canvas)
+    }
+}
+
 data class DrawerActionItem(
     val title: String,
     val subtitle: String = "",
@@ -333,6 +565,10 @@ data class DrawerActionItem(
     val onClick: () -> Unit
 )
 
+/**
+ * Slides open an Apple TV Liquid Glass side sheet or glass confirmation prompt inside [hostFrame],
+ * preserving D-pad focus trapping and smooth entrance/exit transitions.
+ */
 class GlassSideDrawerHost(
     private val hostFrame: FrameLayout,
     private val backgroundContent: ViewGroup
@@ -342,7 +578,26 @@ class GlassSideDrawerHost(
     fun isOpen(): Boolean = currentOverlay != null
 
     fun dismiss() {
-        currentOverlay?.let { hostFrame.removeView(it) }
+        val overlay = currentOverlay ?: return
+        currentOverlay = null
+        backgroundContent.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        overlay.animate().cancel()
+        overlay.animate()
+            .alpha(0f)
+            .setDuration(135L)
+            .withEndAction {
+                if (overlay.parent == hostFrame) {
+                    hostFrame.removeView(overlay)
+                }
+            }
+            .start()
+    }
+
+    private fun dismissImmediate() {
+        currentOverlay?.let {
+            it.animate().cancel()
+            if (it.parent == hostFrame) hostFrame.removeView(it)
+        }
         currentOverlay = null
         backgroundContent.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
     }
@@ -354,7 +609,7 @@ class GlassSideDrawerHost(
         lowRam: Boolean,
         items: List<DrawerActionItem>
     ) {
-        dismiss()
+        dismissImmediate()
         val context = hostFrame.context
         val d = context.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * d).toInt()
@@ -362,7 +617,7 @@ class GlassSideDrawerHost(
         backgroundContent.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
 
         val scrim = FrameLayout(context).apply {
-            setBackgroundColor(Color.argb(170, 3, 5, 10))
+            setBackgroundColor(Color.argb(175, 2, 4, 10))
             isClickable = true
             setOnClickListener { dismiss() }
             layoutParams = FrameLayout.LayoutParams(
@@ -372,12 +627,12 @@ class GlassSideDrawerHost(
         }
 
         val drawerCard = LiquidGlassCardView(context).apply {
-            setCornerRadiusDp(24f)
+            setCornerRadiusDp(26f)
             applyTheme(tokens, lowRam)
             setAlwaysHighlightGlass(true)
-            setOnClickListener { /* prevent scrim dismiss when tapping drawer */ }
+            setOnClickListener { }
             layoutParams = FrameLayout.LayoutParams(
-                dp(390),
+                dp(395),
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.END
             ).apply {
@@ -422,7 +677,7 @@ class GlassSideDrawerHost(
                 tokens = if (item.destructive) tokens.copy(accentColor = 0xFFF43F5E.toInt()) else tokens,
                 lowRam = lowRam
             ) {
-                dismiss()
+                dismissImmediate()
                 item.onClick()
             }
             if (firstFocus == null) firstFocus = card
@@ -434,15 +689,137 @@ class GlassSideDrawerHost(
         drawerCard.addView(col)
         scrim.addView(drawerCard)
 
-        if (!lowRam) {
-            drawerCard.translationX = dp(44).toFloat()
-            drawerCard.alpha = 0f
-            drawerCard.animate().translationX(0f).alpha(1f).setDuration(190L).start()
-        }
-
+        animateDrawerEntrance(scrim, drawerCard, dp(42).toFloat(), tokens)
         hostFrame.addView(scrim)
         currentOverlay = scrim
         firstFocus?.post { firstFocus?.requestFocus() }
+    }
+
+    /**
+     * Opens a custom structured glass side sheet (e.g., Apple TV Control Center with tiles,
+     * audio transport bar, and links), returning the first preferred focus view if any.
+     */
+    fun showCustomSheet(
+        widthDp: Int = 420,
+        tokens: ThemeTokens,
+        lowRam: Boolean,
+        builder: (LinearLayout, () -> Unit) -> View?
+    ) {
+        dismissImmediate()
+        val context = hostFrame.context
+        val d = context.resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * d).toInt()
+
+        backgroundContent.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+
+        val scrim = FrameLayout(context).apply {
+            setBackgroundColor(Color.argb(175, 2, 4, 10))
+            isClickable = true
+            setOnClickListener { dismiss() }
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val drawerCard = LiquidGlassCardView(context).apply {
+            setCornerRadiusDp(28f)
+            applyTheme(tokens, lowRam)
+            setAlwaysHighlightGlass(true)
+            setOnClickListener { }
+            layoutParams = FrameLayout.LayoutParams(
+                dp(widthDp),
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.END
+            ).apply {
+                setMargins(dp(16), dp(16), dp(16), dp(16))
+            }
+            setPadding(dp(18), dp(18), dp(18), dp(16))
+        }
+
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        val contentCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+        }
+        val preferredFocus = builder(contentCol) { dismiss() }
+        scroll.addView(contentCol)
+        drawerCard.addView(scroll)
+        scrim.addView(drawerCard)
+
+        animateDrawerEntrance(scrim, drawerCard, dp(48).toFloat(), tokens)
+        hostFrame.addView(scrim)
+        currentOverlay = scrim
+        preferredFocus?.post { preferredFocus.requestFocus() }
+    }
+
+    fun showConfirmDialog(
+        title: String,
+        message: String,
+        positiveLabel: String,
+        negativeLabel: String = "Cancel",
+        tokens: ThemeTokens,
+        lowRam: Boolean,
+        onConfirm: () -> Unit
+    ) {
+        dismissImmediate()
+        val context = hostFrame.context
+        val d = context.resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * d).toInt()
+
+        backgroundContent.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+
+        val scrim = FrameLayout(context).apply {
+            setBackgroundColor(Color.argb(185, 2, 4, 10))
+            isClickable = true
+            setOnClickListener { dismiss() }
+        }
+        val dialogCard = LiquidGlassCardView(context).apply {
+            setCornerRadiusDp(26f)
+            applyTheme(tokens, lowRam)
+            setAlwaysHighlightGlass(true)
+            setOnClickListener {}
+            layoutParams = FrameLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+            setPadding(dp(24), dp(20), dp(24), dp(20))
+        }
+        val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(TextView(context).apply {
+            text = title
+            textSize = 19f
+            typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
+            setTextColor(tokens.primaryTextColor)
+        })
+        col.addView(TextView(context).apply {
+            text = message
+            textSize = 13f
+            setTextColor(tokens.secondaryTextColor)
+            setPadding(0, dp(8), 0, dp(16))
+        })
+        val btnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        btnRow.addView(TvGlassUi.makeIconPill(context, negativeLabel, null, tokens, lowRam) { dismiss() })
+        val confirmBtn = TvGlassUi.makeIconPill(context, positiveLabel, TvIconKind.CHECK, tokens, lowRam, highlighted = true) {
+            dismissImmediate()
+            onConfirm()
+        }
+        btnRow.addView(confirmBtn)
+        col.addView(btnRow)
+        dialogCard.addView(col)
+        scrim.addView(dialogCard)
+
+        animateDrawerEntrance(scrim, dialogCard, 0f, tokens)
+        hostFrame.addView(scrim)
+        currentOverlay = scrim
+        confirmBtn.post { confirmBtn.requestFocus() }
     }
 
     fun showTextPrompt(
@@ -458,7 +835,7 @@ class GlassSideDrawerHost(
         onNeutral: (() -> Unit)? = null,
         onConfirm: (String) -> Unit
     ) {
-        dismiss()
+        dismissImmediate()
         val context = hostFrame.context
         val d = context.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * d).toInt()
@@ -472,11 +849,11 @@ class GlassSideDrawerHost(
         }
 
         val dialogCard = LiquidGlassCardView(context).apply {
-            setCornerRadiusDp(24f)
+            setCornerRadiusDp(26f)
             applyTheme(tokens, lowRam)
             setAlwaysHighlightGlass(true)
             setOnClickListener {}
-            layoutParams = FrameLayout.LayoutParams(dp(440), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(dp(450), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
             setPadding(dp(24), dp(20), dp(24), dp(20))
         }
 
@@ -505,7 +882,7 @@ class GlassSideDrawerHost(
             if (isPassword) {
                 inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
             }
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             setBackgroundColor(Color.argb(45, 255, 255, 255))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -520,39 +897,77 @@ class GlassSideDrawerHost(
         }
         if (neutralLabel != null && onNeutral != null) {
             btnRow.addView(TvGlassUi.makeIconPill(context, neutralLabel, null, tokens, lowRam) {
-                dismiss()
+                dismissImmediate()
                 onNeutral()
             })
         }
         btnRow.addView(TvGlassUi.makeIconPill(context, "Cancel", null, tokens, lowRam) { dismiss() })
         btnRow.addView(TvGlassUi.makeIconPill(context, positiveLabel, TvIconKind.CHECK, tokens, lowRam, highlighted = true) {
             val txt = input.text.toString()
-            dismiss()
+            dismissImmediate()
             onConfirm(txt)
         })
         col.addView(btnRow)
         dialogCard.addView(col)
         scrim.addView(dialogCard)
 
+        animateDrawerEntrance(scrim, dialogCard, 0f, tokens)
         hostFrame.addView(scrim)
         currentOverlay = scrim
         input.post { input.requestFocus() }
+    }
+
+    private fun animateDrawerEntrance(scrim: View, card: View, slidePx: Float, tokens: ThemeTokens) {
+        if (tokens.reduceMotion || tokens.animationSpeed <= 0f) return
+        val ease = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+        scrim.alpha = 0f
+        scrim.animate().alpha(1f).setDuration(170L).start()
+
+        card.alpha = 0f
+        card.scaleX = 0.96f
+        card.scaleY = 0.96f
+        card.translationX = slidePx
+        card.animate()
+            .translationX(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .alpha(1f)
+            .setInterpolator(ease)
+            .setDuration(210L)
+            .start()
     }
 }
 
 private class GlassPillSwitchView(
     context: Context,
-    @ColorInt private val accentColor: Int
+    @ColorInt private val accentColor: Int,
+    private val animateThumb: Boolean
 ) : View(context) {
 
-    private var checked = false
+    private var thumbProgress = 0f
+    private var animator: ValueAnimator? = null
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val rect = RectF()
+    private val ease = DecelerateInterpolator(1.6f)
 
-    fun setChecked(v: Boolean) {
-        checked = v
-        invalidate()
+    fun setChecked(v: Boolean, animate: Boolean = animateThumb) {
+        val target = if (v) 1f else 0f
+        animator?.cancel()
+        if (!animate || !isAttachedToWindow) {
+            thumbProgress = target
+            invalidate()
+            return
+        }
+        animator = ValueAnimator.ofFloat(thumbProgress, target).apply {
+            duration = 140L
+            interpolator = ease
+            addUpdateListener {
+                thumbProgress = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -561,12 +976,23 @@ private class GlassPillSwitchView(
         if (w <= 0f || h <= 0f) return
         val r = h * 0.5f
         rect.set(0f, 0f, w, h)
-        trackPaint.color = if (checked) accentColor else Color.argb(65, 255, 255, 255)
+
+        val offA = 65; val offR = 255; val offG = 255; val offB = 255
+        val onA = 255; val onR = Color.red(accentColor); val onG = Color.green(accentColor); val onB = Color.blue(accentColor)
+        val t = thumbProgress.coerceIn(0f, 1f)
+        trackPaint.color = Color.argb(
+            (offA + (onA - offA) * t).toInt(),
+            (offR + (onR - offR) * t).toInt(),
+            (offG + (onG - offG) * t).toInt(),
+            (offB + (onB - offB) * t).toInt()
+        )
         canvas.drawRoundRect(rect, r, r, trackPaint)
 
         val pad = h * 0.14f
         val thumbR = r - pad
-        val cx = if (checked) w - pad - thumbR else pad + thumbR
+        val minCx = pad + thumbR
+        val maxCx = w - pad - thumbR
+        val cx = minCx + (maxCx - minCx) * t
         canvas.drawCircle(cx, r, thumbR, thumbPaint)
     }
 }
