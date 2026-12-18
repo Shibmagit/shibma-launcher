@@ -323,10 +323,12 @@ class ShibmaPrefs(context: Context) {
     fun getLastDismissedUpdateTag(): String = prefs.getString("dismissed_update_tag", "") ?: ""
     fun setLastDismissedUpdateTag(tag: String) = prefs.edit().putString("dismissed_update_tag", tag).apply()
 
-    // Store trusted repository URL
+    // Store trusted repository URL & offline remote catalog cache
     fun getStoreRepoUrls(): Set<String> = prefs.getStringSet("store_repo_urls", emptySet())?.toSet() ?: emptySet()
     fun addStoreRepoUrl(url: String) = prefs.edit().putStringSet("store_repo_urls", getStoreRepoUrls() + url.trim()).apply()
     fun removeStoreRepoUrl(url: String) = prefs.edit().putStringSet("store_repo_urls", getStoreRepoUrls() - url).apply()
+    fun getCachedStoreCatalogJson(): String? = prefs.getString("store_cached_catalog_json", null)?.ifBlank { null }
+    fun setCachedStoreCatalogJson(json: String) = prefs.edit().putString("store_cached_catalog_json", json).apply()
     fun getStoreFavoriteIds(): Set<String> = prefs.getStringSet("store_favs", emptySet())?.toSet() ?: emptySet()
     fun toggleStoreFavorite(id: String) {
         val next = getStoreFavoriteIds().toMutableSet()

@@ -122,6 +122,14 @@ class ShibmaStoreActivity : AppCompatActivity() {
         TvGlassUi.attachFocusOverlay(rootFrame, tokens, prefs.isFocusGlideEnabled())
         setContentView(rootFrame)
 
+        val initialCached = prefs.getCachedStoreCatalogJson()?.let { raw ->
+            runCatching { ShibmaStoreCatalogue.parseJsonCatalog(raw, "Shibma Remote Catalog") }.getOrNull()
+        }
+        if (!initialCached.isNullOrEmpty()) {
+            allListings.clear()
+            allListings.addAll(ShibmaStoreCatalogue.mergeListings(ShibmaStoreCatalogue.DEFAULT_LISTINGS, initialCached))
+        }
+
         rebuildCategories()
         renderCatalogue()
         refreshCustomRepos()
@@ -160,11 +168,14 @@ class ShibmaStoreActivity : AppCompatActivity() {
             StoreCategory.ALL,
             StoreCategory.UPDATES,
             StoreCategory.FAVOURITES,
-            StoreCategory.MEDIA_PLAYERS,
             StoreCategory.STREAMING,
+            StoreCategory.MEDIA_PLAYERS,
+            StoreCategory.ENTERTAINMENT,
+            StoreCategory.BROWSERS,
+            StoreCategory.GAMES,
             StoreCategory.UTILITIES,
-            StoreCategory.REMOTE_TOOLS,
-            StoreCategory.FILE_MANAGERS
+            StoreCategory.FILE_MANAGERS,
+            StoreCategory.REMOTE_TOOLS
         ).forEach { cat ->
             catRow.addView(
                 TvGlassUi.makeIconPill(this, cat.title, if (cat == StoreCategory.FAVOURITES) TvIconKind.STAR else null, tokens, lowRam, highlighted = cat == selectedCategory) {
@@ -178,15 +189,40 @@ class ShibmaStoreActivity : AppCompatActivity() {
 
     private fun refreshCustomRepos() {
         val urls = prefs.getStoreRepoUrls()
-        statusView.text = "Syncing Shibma releases & ${urls.size} custom repo(s)…"
+        statusView.text = "Syncing live Shibma catalog & ${urls.size} custom repo(s)…"
         ioExecutor.execute {
-            val loaded = ArrayList<StoreAppListing>(ShibmaStoreCatalogue.DEFAULT_LISTINGS)
+            val cachedRemote = prefs.getCachedStoreCatalogJson()?.let { raw ->
+                runCatching { ShibmaStoreCatalogue.parseJsonCatalog(raw, "Shibma Remote Catalog (Cached)") }.getOrNull()
+            } ?: emptyList()
+
+            var liveRemoteOk = false
+            val liveRemote = runCatching {
+                val raw = ShibmaStoreCatalogue.fetchText(ShibmaStoreCatalogue.DEFAULT_REMOTE_CATALOG_URL)
+                val parsed = ShibmaStoreCatalogue.parseJsonCatalog(raw, "Shibma Remote Catalog")
+                if (parsed.isNotEmpty()) {
+                    prefs.setCachedStoreCatalogJson(raw)
+                    liveRemoteOk = true
+                }
+                parsed
+            }.getOrNull() ?: cachedRemote
+
+            val customEntries = ArrayList<StoreAppListing>()
+            urls.forEach { url ->
+                runCatching { ShibmaStoreCatalogue.fetchJsonRepo(url) }.getOrNull()?.let { customEntries.addAll(it) }
+            }
+
+            val merged = ShibmaStoreCatalogue.mergeListings(
+                ShibmaStoreCatalogue.DEFAULT_LISTINGS,
+                liveRemote,
+                customEntries
+            ).toMutableList()
+
             val selfRel = SelfUpdateChecker.fetchLatestReleaseSync("0.0.0", "Shibmagit/shibma-launcher")
             if (selfRel != null) {
-                val idx = loaded.indexOfFirst { it.id == "shibma-launcher" }
+                val idx = merged.indexOfFirst { it.id == "shibma-launcher" }
                 if (idx >= 0) {
-                    val cur = loaded[idx]
-                    loaded[idx] = cur.copy(
+                    val cur = merged[idx]
+                    merged[idx] = cur.copy(
                         versionName = selfRel.latestTag,
                         versionCode = if (selfRel.isNewer) maxOf(cur.versionCode, 999L) else cur.versionCode,
                         downloadUrl = selfRel.apkDownloadUrl ?: cur.downloadUrl
@@ -195,22 +231,21 @@ class ShibmaStoreActivity : AppCompatActivity() {
             }
             val remoteRel = SelfUpdateChecker.fetchLatestReleaseSync("0.0.0", "Shibmagit/caro-tv-remote")
             if (remoteRel != null) {
-                val idx = loaded.indexOfFirst { it.id == "caro-tv-remote" }
+                val idx = merged.indexOfFirst { it.id == "caro-tv-remote" }
                 if (idx >= 0) {
-                    val cur = loaded[idx]
-                    loaded[idx] = cur.copy(
+                    val cur = merged[idx]
+                    merged[idx] = cur.copy(
                         versionName = remoteRel.latestTag,
                         downloadUrl = remoteRel.apkDownloadUrl ?: cur.downloadUrl
                     )
                 }
             }
-            urls.forEach { url ->
-                runCatching { ShibmaStoreCatalogue.fetchJsonRepo(url) }.getOrNull()?.let { loaded.addAll(it) }
-            }
+
+            val syncLabel = if (liveRemoteOk) "Live catalog synced" else if (cachedRemote.isNotEmpty()) "Cached catalog" else "Built-in catalog"
             runOnUiThread {
                 allListings.clear()
-                allListings.addAll(loaded.distinctBy { it.id })
-                statusView.text = "Loaded ${allListings.size} entries · SHA-256 & signature verification active"
+                allListings.addAll(merged)
+                statusView.text = "$syncLabel (${allListings.size} apps) · SHA-256 & signature verification active"
                 renderCatalogue()
             }
         }
@@ -278,11 +313,34 @@ class ShibmaStoreActivity : AppCompatActivity() {
         val url = listing.downloadUrl
         val actions = ArrayList<DrawerActionItem>()
 
-        if (!url.isNullOrBlank()) {
+        val ghRepo = listing.githubRepo
+        if (!ghRepo.isNullOrBlank()) {
+            actions.add(
+                DrawerActionItem(
+                    title = "Download Latest & Install (GitHub)",
+                    subtitle = "Auto-selects best APK for ${Build.SUPPORTED_ABIS.firstOrNull() ?: "device"} · verifies SHA-256 & cert",
+                    icon = TvIconKind.UPDATE,
+                    selected = true
+                ) {
+                    resolveAndDownloadFromGithub(listing, ghRepo)
+                }
+            )
+            if (!url.isNullOrBlank() && !url.endsWith(".apk", ignoreCase = true)) {
+                actions.add(
+                    DrawerActionItem(
+                        title = "Open Official Release Page",
+                        subtitle = url,
+                        icon = TvIconKind.STORE
+                    ) {
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }
+                )
+            }
+        } else if (!url.isNullOrBlank()) {
             val isDirectApk = url.endsWith(".apk", ignoreCase = true)
             actions.add(
                 DrawerActionItem(
-                    title = if (isDirectApk) "Download, Verify & Install APK" else "Open Release Page",
+                    title = if (isDirectApk) "Download, Verify & Install APK" else "Open Official Download Page",
                     subtitle = "SHA-256 + certificate signature inspected before Android install prompt",
                     icon = TvIconKind.UPDATE,
                     selected = true
@@ -310,6 +368,38 @@ class ShibmaStoreActivity : AppCompatActivity() {
         )
 
         drawerHost.showDrawer(listing.name, "${listing.packageName} · ${listing.sourceLabel}", tokens, lowRam, actions)
+    }
+
+    private fun resolveAndDownloadFromGithub(listing: StoreAppListing, repo: String) {
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Resolving ${listing.name}…")
+            .setMessage("Checking latest compatible APK from $repo")
+            .setCancelable(false)
+            .show()
+
+        ioExecutor.execute {
+            val resolved = runCatching {
+                ShibmaStoreCatalogue.resolveLatestGithubApk(repo, Build.SUPPORTED_ABIS, listing.assetHint)
+            }.getOrNull()
+
+            runOnUiThread {
+                dlg.dismiss()
+                if (resolved != null) {
+                    val label = "${listing.name} ${resolved.tag}"
+                    startDownloadAndVerify(label, resolved.downloadUrl, listing.expectedSha256)
+                } else {
+                    val fallback = listing.downloadUrl
+                    if (!fallback.isNullOrBlank() && fallback.endsWith(".apk", ignoreCase = true)) {
+                        startDownloadAndVerify(listing.name, fallback, listing.expectedSha256)
+                    } else if (!fallback.isNullOrBlank()) {
+                        Toast.makeText(this, "Could not resolve direct APK; opening release page", Toast.LENGTH_LONG).show()
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallback)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    } else {
+                        Toast.makeText(this, "No compatible APK found in $repo", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
     }
 
     private fun startDownloadAndVerify(title: String, url: String, expectedSha256: String?) {

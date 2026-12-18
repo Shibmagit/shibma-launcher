@@ -2,6 +2,14 @@
 
 All notable changes to **Shibma Launcher** are documented in this file.
 
+## [v1.7.0] — Live Remote Shibma Store Catalog & Direct GitHub APK Installer
+
+### Added & Improved
+- **Live Remote Store Catalog (`store/catalog.json`):** Shibma Store now auto-syncs `https://raw.githubusercontent.com/Shibmagit/shibma-launcher/main/store/catalog.json` with offline caching (`ShibmaPrefs`) and package-name deduplication over built-in defaults. Add, update, or remove Store apps anytime by editing `store/catalog.json` on GitHub — **no launcher rebuild required**.
+- **ABI-Aware GitHub Release APK Resolver (`ShibmaStoreCatalogue` + `ShibmaStoreActivity`):** Added automatic `githubRepo` resolution that queries GitHub's latest release JSON on demand, picks the best matching APK (`armeabi-v7a` / `arm32v7` / `universal` + optional `assetHint`, skipping `debug`/`unsigned`/`legacy`/foreign ABIs), and runs the Store's existing download → SHA-256 & certificate verification → install flow right inside the TV app.
+- **Expanded 16-App Curated TV Catalog:** Added `NewPipe`, `Just (Video) Player`, `VLC for Android`, `Kodi`, `Jellyfin Android TV`, `TV Bro Browser` (`geckoExcluded` lightweight build), `LocalSend`, `Amaze File Manager`, `Aerial Views`, `Lemuroid`, and `Aurora Store` alongside `Shibma Launcher`, `CARO TV Remote` (bumped to `1.4.0`), `SmartTube`, `Nova Video Player`, and `F-Droid`.
+- **Full Category Browsing:** Added `Entertainment`, `Browsers`, and `Games` pills to the Store category bar.
+
 ## [v1.6.0] — Optical Liquid Glass Engine, Lifted Lens Pill Physics & Live Scroll Refraction
 
 ### Improved & Added
