@@ -380,7 +380,7 @@ class ThemeStudioActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+            ).apply { bottomMargin = (8 * resources.displayMetrics.density).toInt() }
         }
         WallpaperStyle.entries.filter { it.isNatureScene }.forEach { wp ->
             natureRow.addView(TvGlassUi.makeIconPill(this, wp.displayName, TvIconKind.SCREENSAVER, tokens, lowRam, highlighted = themeConfig.wallpaperStyle == wp) {
