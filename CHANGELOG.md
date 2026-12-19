@@ -2,6 +2,19 @@
 
 All notable changes to **Shibma Launcher** are documented in this file.
 
+## [v1.8.0] — Liquid Glass Icons & Control Panels, Smooth Air-Mouse Hover, & Pinned-First Shelves
+
+### Improved & Fixed
+- **Liquid Glass Control Panels (`GlassSideDrawerHost` + `LiquidGlassCardView` + `TvControlCenter`):**
+  - Sliced each drawer/dialog card's exact frosted region straight out of the already-captured scrim bitmap (`setPrecomputedFrostedBitmap`) with **zero extra RenderScript blur passes**, paired with a lighter translucent scrim (`alpha 74`) and smoked glass body (`alpha 118` dark / `148` light) so the blurred home screen genuinely shines through Control Center, Options, Tools, and prompts.
+- **Liquid Glass App Icons & Tiles (`AppTileAdapter` + `LiquidGlassCardView`):**
+  - Added a sculpted translucent **Liquid Glass rounded-square icon pedestal** with bright top-left glass stroke behind every non-banner app icon, softened the backing brand mesh so depth stays translucent, and upgraded resting tile optics with a visible curved top specular lip, inner bevel hairline, and crisp `0.95 dp` directional `45°` optical rim with subtle cyan corner catchlight.
+- **Fixed Control Panel Air-Mouse Hover Lag:**
+  - Added `setInteractiveGlass(false)` for outer container shells (`drawerCard`, `dialogCard`, `audioCard`) so moving the mouse across padding/headers no longer zooms, elevates, or animates the entire `435×720` panel.
+  - Eliminated duplicate hover hit-tests & double `drawableStateChanged()` calls (`TvHoverHitTester` + `GlassSideDrawerHost`), cached `glideOverlay` once on drawer attach, throttled hover updates (`16 ms` / `3 px` jitter gate across both OS mouse and UDP Air Mouse), and replaced per-frame `LinearGradient` allocations inside `LiquidGlassCardView.dispatchDraw` with a cached shader + `Matrix.setTranslate`.
+- **Pinned Apps Always Above Recently Used (`HomeActivity`):**
+  - Clarified shelves as **`★ Top Shelf · Pinned`** (Row 1) and **`Recently Used`** (Row 2, excluding already-pinned apps so there are zero duplicates), and kept pinned apps sorted to the top of the grid whenever Top Shelf is hidden (`Apps` tab, `Minimal Grid`, or `Full Drawer`).
+
 ## [v1.7.0] — Live Remote Shibma Store Catalog & Direct GitHub APK Installer
 
 ### Added & Improved

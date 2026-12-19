@@ -85,6 +85,7 @@ object TvControlCenter {
                     isClickable = true
                     setCornerRadiusDp(18f)
                     applyTheme(tokens, lowRam)
+                    setGlassBodyAlpha(if (tokens.isDark) 96 else 140)
                     if (highlight) {
                         setBrandTintColor(tokens.accentColor)
                         setAlwaysHighlightGlass(true)
@@ -154,7 +155,9 @@ object TvControlCenter {
             // Built-in TV Audio & Media Control Bar
             val audioCard = LiquidGlassCardView(activity).apply {
                 setCornerRadiusDp(18f)
+                setInteractiveGlass(false)
                 applyTheme(tokens, lowRam)
+                setGlassBodyAlpha(if (tokens.isDark) 92 else 136)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = dp(10)
                 }

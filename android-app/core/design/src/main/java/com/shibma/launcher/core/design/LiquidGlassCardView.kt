@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.RadialGradient
@@ -44,10 +45,13 @@ class LiquidGlassCardView @JvmOverloads constructor(
     private var tintOverrideColor: Int? = null
     private var alwaysShowPrismaticRim = false
     private var highlightOnChildFocus = false
+    private var interactiveGlass = true
+    private var bodyAlphaOverride: Int? = null
     private var customFocusScale = 1.06f
 
     private var backdropSource: View? = null
     private var frostedBackdropBitmap: Bitmap? = null
+    private var ownsFrostedBitmap = true
 
     private var focusProgress: Float = 0f
     private var sweepPhase: Float = -0.5f
@@ -59,13 +63,20 @@ class LiquidGlassCardView @JvmOverloads constructor(
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val tintOverlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val curvedDomePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val topLipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val restRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val innerRecessPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val innerBevelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val specularFocusRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val sweepMatrix = Matrix()
+    private var cachedSweepShader: LinearGradient? = null
+    private var cachedSweepBandW = 1f
 
     private val boundsRect = RectF()
+    private val lipRect = RectF()
     private val recessRect = RectF()
+    private val bevelRect = RectF()
     private val sweepBandRect = RectF()
 
     private var animateFocus = true
@@ -110,23 +121,61 @@ class LiquidGlassCardView @JvmOverloads constructor(
         if (source != null) {
             post { refreshBackdropBlur() }
         } else {
-            frostedBackdropBitmap?.recycle()
+            if (ownsFrostedBitmap) frostedBackdropBitmap?.recycle()
             frostedBackdropBitmap = null
+            ownsFrostedBitmap = true
         }
+    }
+
+    /**
+     * Attaches an already-blurred backdrop bitmap (e.g., cropped directly from a drawer's full-screen
+     * frosted scrim) for instant real Liquid Glass with zero extra RenderScript blur passes.
+     */
+    fun setPrecomputedFrostedBitmap(bmp: Bitmap?, takeOwnership: Boolean = true) {
+        if (ownsFrostedBitmap && frostedBackdropBitmap !== bmp) {
+            frostedBackdropBitmap?.recycle()
+        }
+        frostedBackdropBitmap = bmp
+        ownsFrostedBitmap = takeOwnership
+        invalidate()
+    }
+
+    fun setInteractiveGlass(interactive: Boolean) {
+        interactiveGlass = interactive
+        if (!interactive) {
+            focusAnimator?.cancel()
+            focusAnimator = null
+            stopStreakAnimator()
+            isPointerHovered = false
+            focusProgress = 0f
+            scaleX = 1f
+            scaleY = 1f
+            translationY = 0f
+            invalidate()
+        }
+    }
+
+    fun isInteractiveGlass(): Boolean = interactiveGlass
+
+    fun setGlassBodyAlpha(alpha: Int?) {
+        bodyAlphaOverride = alpha?.coerceIn(0, 255)
+        invalidate()
     }
 
     fun refreshBackdropBlur() {
         val src = backdropSource ?: return
         if (width <= 0 || height <= 0 || tokens.reduceMotion) return
+        val prev = if (ownsFrostedBitmap) frostedBackdropBitmap else null
         val blurred = RealGlassBackdropEngine.captureFrostedRegion(
             context = context,
             source = src,
             target = this,
-            radius = tokens.glass.blurRadiusDp.coerceIn(10f, 24f),
-            reuseBitmap = frostedBackdropBitmap
+            radius = tokens.glass.blurRadiusDp.coerceIn(10f, 22f),
+            reuseBitmap = prev
         )
         if (blurred != null) {
             frostedBackdropBitmap = blurred
+            ownsFrostedBitmap = true
             invalidate()
         }
     }
@@ -170,14 +219,14 @@ class LiquidGlassCardView @JvmOverloads constructor(
     fun isPointerHovered(): Boolean = isPointerHovered
 
     fun setPointerHovered(hovered: Boolean) {
-        if (isPointerHovered == hovered) return
+        if (!interactiveGlass || isPointerHovered == hovered) return
         isPointerHovered = hovered
         onHoverChangedListener?.invoke(hovered)
         updateInteractionVisuals()
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
-        if (isClickable || isFocusable) {
+        if (interactiveGlass && (isClickable || isFocusable)) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_HOVER_ENTER -> setPointerHovered(true)
                 MotionEvent.ACTION_HOVER_EXIT -> setPointerHovered(false)
@@ -199,7 +248,7 @@ class LiquidGlassCardView @JvmOverloads constructor(
         focusAnimator?.cancel()
         focusAnimator = null
         stopStreakAnimator()
-        frostedBackdropBitmap?.recycle()
+        if (ownsFrostedBitmap) frostedBackdropBitmap?.recycle()
         frostedBackdropBitmap = null
         super.onDetachedFromWindow()
     }
@@ -218,6 +267,7 @@ class LiquidGlassCardView @JvmOverloads constructor(
     }
 
     private fun updateInteractionVisuals() {
+        if (!interactiveGlass) return
         val highlightedNow = isVisuallyHighlighted()
         elevation = if (highlightedNow) dp(16f) else dp(3f)
 
@@ -404,42 +454,81 @@ class LiquidGlassCardView @JvmOverloads constructor(
             tintOverlayPaint.shader = null
         }
 
-        // Apple convex glass dome reflection
-        val domeRadius = (w.coerceAtLeast(h) * 0.78f).coerceAtLeast(dp(24f))
-        val domeAlpha = (38 * g.reflectionIntensity * g.refractionIntensity.coerceIn(0.4f, 1.3f)).toInt().coerceIn(8, 72)
+        // Convex Liquid Glass top-left dome reflection (clearly visible at rest on tiles & panels)
+        val domeRadius = (w.coerceAtLeast(h) * 0.85f).coerceAtLeast(dp(28f))
+        val domeAlpha = (54 * g.reflectionIntensity * g.refractionIntensity.coerceIn(0.55f, 1.35f)).toInt().coerceIn(22, 92)
         curvedDomePaint.shader = RadialGradient(
-            w * 0.22f,
-            -h * 0.16f,
+            w * 0.20f,
+            -h * 0.14f,
             domeRadius,
             intArrayOf(
                 Color.argb(domeAlpha, 255, 255, 255),
-                Color.argb((domeAlpha * 0.22f).toInt(), 255, 255, 255),
+                Color.argb((domeAlpha * 0.30f).toInt(), 255, 255, 255),
                 Color.TRANSPARENT
             ),
-            floatArrayOf(0f, 0.45f, 1f),
+            floatArrayOf(0f, 0.48f, 1f),
             Shader.TileMode.CLAMP
         )
 
-        // Delicate 0.5 dp directional hairline rim at rest (10% base + 45-degree specular keylight)
-        restRimPaint.strokeWidth = dp(0.55f) * g.glassThickness.coerceIn(0.8f, 1.25f)
+        // Subtle curved top specular lip so icon tiles & panels read unmistakably as curved optical glass
+        val lipHeight = (h * 0.34f).coerceAtLeast(dp(12f))
+        topLipPaint.shader = LinearGradient(
+            0f,
+            0f,
+            0f,
+            lipHeight,
+            intArrayOf(
+                Color.argb(if (tokens.isDark) 42 else 110, 255, 255, 255),
+                Color.argb(if (tokens.isDark) 10 else 28, 255, 255, 255),
+                Color.TRANSPARENT
+            ),
+            floatArrayOf(0f, 0.48f, 1f),
+            Shader.TileMode.CLAMP
+        )
+
+        // Crisp 0.95 dp directional Liquid Glass rim at rest (bright -135 top-left, soft cyan corner bounce)
+        restRimPaint.strokeWidth = dp(0.95f) * g.glassThickness.coerceIn(0.85f, 1.25f)
+        val baseRimA = if (tokens.isDark) 48 else 92
+        val bottomBounceA = if (tokens.isDark) 138 else 215
+        val keylightA = if (tokens.isDark) 182 else 245
+        val subtlePrism = if (g.chromaticDispersion >= 0.3f) withAlpha(0xFF67E8F9.toInt(), if (tokens.isDark) 110 else 140) else Color.argb(baseRimA, 255, 255, 255)
         restRimPaint.shader = SweepGradient(
             w * 0.5f,
             h * 0.5f,
             intArrayOf(
-                Color.argb(if (tokens.isDark) 24 else 64, 255, 255, 255),
-                Color.argb(if (tokens.isDark) 96 else 205, 255, 255, 255), // +45 bottom-right internal reflection
-                Color.argb(if (tokens.isDark) 24 else 64, 255, 255, 255),
-                Color.argb(if (tokens.isDark) 20 else 48, 255, 255, 255),
-                Color.argb(if (tokens.isDark) 136 else 235, 255, 255, 255), // -135 top-left specular keylight
-                Color.argb(if (tokens.isDark) 26 else 78, 255, 255, 255),
-                Color.argb(if (tokens.isDark) 24 else 64, 255, 255, 255)
+                Color.argb(baseRimA, 255, 255, 255),
+                Color.argb(bottomBounceA, 255, 255, 255), // +45 bottom-right internal bounce
+                subtlePrism,
+                Color.argb(baseRimA, 255, 255, 255),
+                Color.argb(keylightA, 255, 255, 255), // -135 top-left specular keylight
+                Color.argb((baseRimA * 1.3f).toInt().coerceAtMost(255), 255, 255, 255),
+                Color.argb(baseRimA, 255, 255, 255)
             ),
             null
         )
 
-        // Sub-surface dark recess hairline
-        innerRecessPaint.strokeWidth = dp(0.85f)
-        innerRecessPaint.color = Color.argb(if (tokens.isDark) 44 else 20, 0, 0, 0)
+        // Sub-surface dark recess hairline + faint inner specular bevel for optical depth
+        innerRecessPaint.strokeWidth = dp(0.75f)
+        innerRecessPaint.color = Color.argb(if (tokens.isDark) 48 else 22, 0, 0, 0)
+        innerBevelPaint.strokeWidth = dp(0.65f)
+        innerBevelPaint.color = Color.argb(if (tokens.isDark) 34 else 90, 255, 255, 255)
+
+        // Cached zero-allocation specular glint gradient shifted by Matrix during animation
+        cachedSweepBandW = (w * 0.28f).coerceAtLeast(dp(28f))
+        cachedSweepShader = LinearGradient(
+            -cachedSweepBandW,
+            0f,
+            cachedSweepBandW,
+            h.toFloat(),
+            intArrayOf(
+                Color.TRANSPARENT,
+                Color.argb((74 * g.reflectionIntensity).toInt().coerceIn(0, 145), 255, 255, 255),
+                Color.TRANSPARENT
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        sweepPaint.shader = cachedSweepShader
 
         // Focused Apple two-lobe specular catchlight + gentle dispersion
         val edgeBright = (230 * g.edgeBrightness).toInt().coerceIn(85, 255)
@@ -497,7 +586,8 @@ class LiquidGlassCardView @JvmOverloads constructor(
             RealGlassBackdropEngine.drawBlurredTexture(canvas, blurred, width, height, alpha = 230)
         }
 
-        bodyPaint.color = blendColor(tokens.surfaceColor, tokens.focusedSurfaceColor, focusProgress)
+        val rawBody = blendColor(tokens.surfaceColor, tokens.focusedSurfaceColor, focusProgress)
+        bodyPaint.color = bodyAlphaOverride?.let { withAlpha(rawBody, it) } ?: rawBody
         canvas.drawRoundRect(boundsRect, r, r, bodyPaint)
         if (tintOverlayPaint.shader != null) {
             canvas.drawRoundRect(boundsRect, r, r, tintOverlayPaint)
@@ -517,34 +607,28 @@ class LiquidGlassCardView @JvmOverloads constructor(
         // Children render first cleanly clipped by hardware ViewOutlineProvider (clipToOutline = true)
         super.dispatchDraw(canvas)
 
-        // Convex glass top-left dome reflection
+        // Convex glass top-left dome reflection + subtle upper specular lip
         canvas.drawRoundRect(boundsRect, r, r, curvedDomePaint)
+        lipRect.set(rimHalf, rimHalf, width - rimHalf, (height * 0.34f).coerceAtLeast(dp(12f)))
+        canvas.drawRoundRect(lipRect, r, r, topLipPaint)
 
-        // Crisp focus/click arrival glint (strictly bounded inside clipToOutline squircle!)
-        if (sweepPhase > -0.35f && sweepPhase < 1.35f && streakAnimator != null) {
+        // Crisp focus/click arrival glint using cached shader + Matrix (zero per-frame allocations)
+        val shader = cachedSweepShader
+        if (shader != null && sweepPhase > -0.35f && sweepPhase < 1.35f && streakAnimator != null) {
             val streakX = width * sweepPhase
-            val bandW = (width * 0.28f).coerceAtLeast(dp(28f))
-            sweepBandRect.set(streakX - bandW, 0f, streakX + bandW, height.toFloat())
-            sweepPaint.shader = LinearGradient(
-                streakX - bandW,
-                0f,
-                streakX + bandW,
-                height.toFloat(),
-                intArrayOf(
-                    Color.TRANSPARENT,
-                    Color.argb((68 * tokens.glass.reflectionIntensity).toInt().coerceIn(0, 145), 255, 255, 255),
-                    Color.TRANSPARENT
-                ),
-                null,
-                Shader.TileMode.CLAMP
-            )
+            sweepMatrix.setTranslate(streakX, 0f)
+            shader.setLocalMatrix(sweepMatrix)
+            sweepBandRect.set(streakX - cachedSweepBandW, 0f, streakX + cachedSweepBandW, height.toFloat())
             canvas.drawRect(sweepBandRect, sweepPaint)
         }
 
-        // Sub-surface dark recess hairline
-        val recessInset = dp(1.4f)
+        // Sub-surface dark recess hairline + faint inner specular bevel
+        val recessInset = dp(1.3f)
         recessRect.set(recessInset, recessInset, width - recessInset, height - recessInset)
         canvas.drawRoundRect(recessRect, (r - recessInset).coerceAtLeast(2f), (r - recessInset).coerceAtLeast(2f), innerRecessPaint)
+        val bevelInset = dp(2.0f)
+        bevelRect.set(bevelInset, bevelInset, width - bevelInset, height - bevelInset)
+        canvas.drawRoundRect(bevelRect, (r - bevelInset).coerceAtLeast(2f), (r - bevelInset).coerceAtLeast(2f), innerBevelPaint)
 
         // Smooth transition from calm directional hairline -> crisp Apple specular catchlight
         val focusVis = if (alwaysShowPrismaticRim) focusProgress.coerceAtLeast(0.55f) else focusProgress

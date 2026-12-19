@@ -130,6 +130,7 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
     private fun isEligibleFocusTarget(v: View?): Boolean {
         if (v == null || !v.isShown || v.width <= 0 || v.height <= 0) return false
         if (v is EditText || v is ScrollView) return false
+        if (v is LiquidGlassCardView && !v.isInteractiveGlass()) return false
         // Skip oversized wrapper panels so only crisp cards, tabs & action rows receive selection glow
         if (width > 0 && v.width > width * 0.72f) return false
         return v is LiquidGlassCardView || v.parent is GlassSegmentedNavBar || (v.isFocusable && v !is ViewGroup)
@@ -202,7 +203,13 @@ class TvFocusGlideOverlay @JvmOverloads constructor(
         }
         val dest = RectF()
         val c = measureProjectedTargetBounds(v, dest)
-        if (!dest.isEmpty) {
+        if (!dest.isEmpty && (
+                kotlin.math.abs(dest.left - currentRect.left) > 0.75f ||
+                kotlin.math.abs(dest.top - currentRect.top) > 0.75f ||
+                kotlin.math.abs(dest.width() - currentRect.width()) > 0.75f ||
+                kotlin.math.abs(dest.height() - currentRect.height()) > 0.75f
+            )
+        ) {
             currentRect.set(dest)
             currentCornerPx = c
             targetRect.set(dest)
@@ -276,18 +283,18 @@ object TvHoverHitTester {
     ): View? {
         val hit = findTopClickableCard(root, winX, winY)
         if (hit !== previous) {
-            (previous as? LiquidGlassCardView)?.setPointerHovered(false)
-            previous?.isHovered = false
-            (hit as? LiquidGlassCardView)?.setPointerHovered(true)
-            hit?.isHovered = true
+            if (previous is LiquidGlassCardView) previous.setPointerHovered(false)
+            else previous?.isHovered = false
+            if (hit is LiquidGlassCardView) hit.setPointerHovered(true)
+            else hit?.isHovered = true
             overlay?.trackHoveredView(hit)
         }
         return hit
     }
 
     fun clearHover(overlay: TvFocusGlideOverlay?, previous: View?) {
-        (previous as? LiquidGlassCardView)?.setPointerHovered(false)
-        previous?.isHovered = false
+        if (previous is LiquidGlassCardView) previous.setPointerHovered(false)
+        else previous?.isHovered = false
         overlay?.trackHoveredView(null)
     }
 
@@ -309,7 +316,7 @@ object TvHoverHitTester {
                 if (nested != null) return nested
             }
         }
-        if ((view is LiquidGlassCardView && (view.isClickable || view.isFocusable)) ||
+        if ((view is LiquidGlassCardView && view.isInteractiveGlass() && (view.isClickable || view.isFocusable)) ||
             (view.parent is GlassSegmentedNavBar && view.isClickable)
         ) {
             return view

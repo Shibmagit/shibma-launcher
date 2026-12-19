@@ -117,6 +117,9 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var dragGhostLabel: TextView
 
     private var hoveredView: View? = null
+    private var lastHoverRawX = -100f
+    private var lastHoverRawY = -100f
+    private var lastHoverDispatchMs = 0L
     private var dpadGrabApp: AppEntry? = null
     private var pendingPointerDownApp: AppEntry? = null
     private var pointerDownX = 0f
@@ -285,9 +288,19 @@ class HomeActivity : AppCompatActivity() {
         val hoverTargetRoot = (drawerHost.getActiveOverlay() as? ViewGroup) ?: contentLayer
         when (ev.actionMasked) {
             MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_ENTER -> {
-                hoveredView = TvHoverHitTester.updateHoverAtWindowPos(hoverTargetRoot, ev.rawX, ev.rawY, focusOverlay, hoveredView)
+                val now = SystemClock.uptimeMillis()
+                if (ev.actionMasked == MotionEvent.ACTION_HOVER_ENTER ||
+                    (now - lastHoverDispatchMs >= 16L &&
+                        (kotlin.math.abs(ev.rawX - lastHoverRawX) >= 3f || kotlin.math.abs(ev.rawY - lastHoverRawY) >= 3f))
+                ) {
+                    lastHoverDispatchMs = now
+                    lastHoverRawX = ev.rawX
+                    lastHoverRawY = ev.rawY
+                    hoveredView = TvHoverHitTester.updateHoverAtWindowPos(hoverTargetRoot, ev.rawX, ev.rawY, focusOverlay, hoveredView)
+                }
             }
             MotionEvent.ACTION_HOVER_EXIT -> {
+                lastHoverDispatchMs = 0L
                 TvHoverHitTester.clearHover(focusOverlay, hoveredView)
                 hoveredView = null
             }
@@ -548,7 +561,7 @@ class HomeActivity : AppCompatActivity() {
         val pinned = prefs.getPinnedPackages()
 
         dockHeaderView = TextView(this).apply {
-            text = "★ Top Shelf"
+            text = "★ Top Shelf · Pinned"
             textSize = 15.5f
             setPadding(dp(4), dp(2), 0, dp(4))
         }
@@ -584,7 +597,7 @@ class HomeActivity : AppCompatActivity() {
         bodyCol.addView(dockRecycler)
 
         recentHeaderView = TextView(this).apply {
-            text = "Continue"
+            text = "Recently Used"
             textSize = 15.5f
             setPadding(dp(4), dp(2), 0, dp(4))
         }
@@ -1005,13 +1018,16 @@ class HomeActivity : AppCompatActivity() {
         val dockList = orderedPinned.mapNotNull { pkg -> allDiscoveredApps.firstOrNull { it.packageName == pkg } }
         dockAdapter?.submitList(dockList)
 
-        val recentList = recentOrder.mapNotNull { pkg -> allDiscoveredApps.firstOrNull { it.packageName == pkg } }
+        // Keep pinned apps strictly on the top row; Recently Used shows unpinned apps on the second row
+        val recentList = recentOrder
+            .filterNot { it in pinnedSet }
+            .mapNotNull { pkg -> allDiscoveredApps.firstOrNull { it.packageName == pkg } }
         recentAdapter?.submitList(recentList)
 
         val catFiltered = when (selectedCategoryFilter) {
             "ALL" -> allDiscoveredApps
             "TOP SHELF" -> dockList
-            "RECENT" -> recentList
+            "RECENT" -> recentOrder.mapNotNull { pkg -> allDiscoveredApps.firstOrNull { it.packageName == pkg } }
             else -> {
                 val pkgs = customCats[selectedCategoryFilter].orEmpty()
                 allDiscoveredApps.filter { it.packageName in pkgs }
@@ -1027,7 +1043,8 @@ class HomeActivity : AppCompatActivity() {
         }
 
         val customOrder = prefs.getCustomAppOrder()
-        val sorted = when (prefs.getSortOrder()) {
+        val pinnedRank = orderedPinned.withIndex().associate { it.value to it.index }
+        val baseSorted = when (prefs.getSortOrder()) {
             AppSortOrder.NAME_ASC -> queryFiltered.sortedBy { it.label.lowercase() }
             AppSortOrder.NAME_DESC -> queryFiltered.sortedByDescending { it.label.lowercase() }
             AppSortOrder.RECENTLY_USED -> {
@@ -1039,6 +1056,17 @@ class HomeActivity : AppCompatActivity() {
                 val rank = customOrder.withIndex().associate { it.value to it.index }
                 queryFiltered.sortedWith(compareBy<AppEntry>({ rank[it.packageName] ?: Int.MAX_VALUE }, { it.label.lowercase() }))
             }
+        }
+        // When Top Shelf row is hidden (Apps tab / Minimal Grid / Full Drawer), keep pinned apps at the top
+        val dockVisibleNow = selectedNavSection != "APPS" &&
+            prefs.showDockSection() &&
+            prefs.getLayoutMode() != HomeLayoutMode.MINIMAL_GRID &&
+            prefs.getLayoutMode() != HomeLayoutMode.FULL_DRAWER &&
+            dockList.isNotEmpty()
+        val sorted = if (!dockVisibleNow && pinnedSet.isNotEmpty() && selectedCategoryFilter == "ALL") {
+            baseSorted.sortedBy { pinnedRank[it.packageName] ?: Int.MAX_VALUE }
+        } else {
+            baseSorted
         }
 
         dockAdapter?.updateVisuals(tokens, lowRamPolicy.enabled, prefs.getIconSizeMode(), prefs.getLockedPackages(), pinnedSet)
@@ -1134,8 +1162,16 @@ class HomeActivity : AppCompatActivity() {
 
     private fun processBridgeActionsAt(packet: CaroInputPacket, winX: Float, winY: Float, isLocalOverlay: Boolean) {
         if (packet.dx != 0f || packet.dy != 0f) {
-            val hoverTargetRoot = (drawerHost.getActiveOverlay() as? ViewGroup) ?: contentLayer
-            hoveredView = TvHoverHitTester.updateHoverAtWindowPos(hoverTargetRoot, winX, winY, focusOverlay, hoveredView)
+            val now = SystemClock.uptimeMillis()
+            if (now - lastHoverDispatchMs >= 16L &&
+                (kotlin.math.abs(winX - lastHoverRawX) >= 3f || kotlin.math.abs(winY - lastHoverRawY) >= 3f)
+            ) {
+                lastHoverDispatchMs = now
+                lastHoverRawX = winX
+                lastHoverRawY = winY
+                val hoverTargetRoot = (drawerHost.getActiveOverlay() as? ViewGroup) ?: contentLayer
+                hoveredView = TvHoverHitTester.updateHoverAtWindowPos(hoverTargetRoot, winX, winY, focusOverlay, hoveredView)
+            }
         }
 
         when (packet.gesture?.lowercase()) {

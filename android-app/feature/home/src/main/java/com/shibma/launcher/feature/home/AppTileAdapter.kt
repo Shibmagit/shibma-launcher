@@ -310,27 +310,30 @@ class AppTileAdapter(
     }
 
     private fun applyBrandMesh(holder: TileViewHolder, @ColorInt brand: Int) {
-        val topLeft = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF1A2236.toInt() else 0xFFE2E8F0.toInt(), 0.34f)
-        val bottomRight = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF070B14.toInt() else 0xFFCBD5E1.toInt(), 0.72f)
+        val topLeft = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF202A42.toInt() else 0xFFEAF0F7.toInt(), 0.36f)
+        val bottomRight = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF0A0E1A.toInt() else 0xFFCBD5E1.toInt(), 0.68f)
         holder.meshBackdropView.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(
-                ColorUtils.setAlphaComponent(topLeft, 210),
-                ColorUtils.setAlphaComponent(bottomRight, 232)
+                ColorUtils.setAlphaComponent(topLeft, 162),
+                ColorUtils.setAlphaComponent(bottomRight, 188)
             )
         )
         val d = context.resources.displayMetrics.density
-        val haloBg = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            gradientRadius = 46f * d
-            colors = intArrayOf(
-                ColorUtils.setAlphaComponent(Color.WHITE, if (tokens.isDark) 62 else 145),
-                ColorUtils.setAlphaComponent(brand, if (tokens.isDark) 78 else 90),
-                Color.TRANSPARENT
+        // Sculpted Liquid Glass rounded-square pedestal directly behind each app icon
+        val iconGlassWell = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                ColorUtils.setAlphaComponent(Color.WHITE, if (tokens.isDark) 58 else 155),
+                ColorUtils.setAlphaComponent(brand, if (tokens.isDark) 42 else 55),
+                ColorUtils.setAlphaComponent(Color.WHITE, if (tokens.isDark) 18 else 70)
             )
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 18f * d
+            setStroke((1.0f * d).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(Color.WHITE, if (tokens.isDark) 128 else 205))
         }
-        holder.iconHaloDisc.background = haloBg
+        holder.iconHaloDisc.background = iconGlassWell
     }
 
     class TileViewHolder(

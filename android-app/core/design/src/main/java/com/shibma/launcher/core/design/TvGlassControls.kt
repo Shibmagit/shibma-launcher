@@ -961,8 +961,8 @@ class GlassSideDrawerHost(
         }
         scrim.addView(View(context).apply {
             setBackgroundColor(
-                if (blurBmp != null) Color.argb(if (tokens.isDark) 130 else 80, 3, 5, 12)
-                else Color.argb(185, 3, 5, 12)
+                if (blurBmp != null) Color.argb(if (tokens.isDark) 74 else 48, 4, 7, 16)
+                else Color.argb(165, 3, 5, 12)
             )
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -970,6 +970,26 @@ class GlassSideDrawerHost(
             )
         })
         return scrim
+    }
+
+    private fun styleGlassPanelShell(card: LiquidGlassCardView, tokens: ThemeTokens) {
+        card.setInteractiveGlass(false)
+        card.setAlwaysHighlightGlass(true)
+        card.setGlassBodyAlpha(if (tokens.isDark) 118 else 148)
+        card.post {
+            val fullBmp = currentFrostedScrimBmp ?: return@post
+            if (fullBmp.isRecycled || hostFrame.width <= 0 || hostFrame.height <= 0 || card.width <= 0 || card.height <= 0) {
+                return@post
+            }
+            val x = ((card.left.toFloat() / hostFrame.width) * fullBmp.width).toInt().coerceIn(0, fullBmp.width - 1)
+            val y = ((card.top.toFloat() / hostFrame.height) * fullBmp.height).toInt().coerceIn(0, fullBmp.height - 1)
+            val w = ((card.width.toFloat() / hostFrame.width) * fullBmp.width).toInt().coerceIn(1, fullBmp.width - x)
+            val h = ((card.height.toFloat() / hostFrame.height) * fullBmp.height).toInt().coerceIn(1, fullBmp.height - y)
+            runCatching {
+                val cropped = Bitmap.createBitmap(fullBmp, x, y, w, h)
+                card.setPrecomputedFrostedBitmap(cropped, takeOwnership = true)
+            }
+        }
     }
 
     fun showDrawer(
@@ -1055,6 +1075,7 @@ class GlassSideDrawerHost(
         col.addView(scroll)
         drawerCard.addView(col)
         scrim.addView(drawerCard)
+        styleGlassPanelShell(drawerCard, tokens)
 
         attachAndAnimateDrawer(scrim, drawerCard, dp(36).toFloat(), tokens)
         firstFocus?.post { firstFocus?.requestFocus() }
@@ -1103,6 +1124,7 @@ class GlassSideDrawerHost(
         scroll.addView(contentCol)
         drawerCard.addView(scroll)
         scrim.addView(drawerCard)
+        styleGlassPanelShell(drawerCard, tokens)
 
         attachAndAnimateDrawer(scrim, drawerCard, dp(40).toFloat(), tokens)
         preferredFocus?.post { preferredFocus.requestFocus() }
@@ -1158,6 +1180,7 @@ class GlassSideDrawerHost(
         col.addView(btnRow)
         dialogCard.addView(col)
         scrim.addView(dialogCard)
+        styleGlassPanelShell(dialogCard, tokens)
 
         attachAndAnimateDrawer(scrim, dialogCard, 0f, tokens)
         confirmBtn.post { confirmBtn.requestFocus() }
@@ -1245,6 +1268,7 @@ class GlassSideDrawerHost(
         col.addView(btnRow)
         dialogCard.addView(col)
         scrim.addView(dialogCard)
+        styleGlassPanelShell(dialogCard, tokens)
 
         attachAndAnimateDrawer(scrim, dialogCard, 0f, tokens)
         input.post { input.requestFocus() }
@@ -1253,28 +1277,6 @@ class GlassSideDrawerHost(
     private fun attachAndAnimateDrawer(scrim: FrameLayout, card: View, slidePx: Float, tokens: ThemeTokens) {
         scrim.alpha = 1f
         card.alpha = 1f
-        var hoveredCard: View? = null
-        scrim.setOnHoverListener { v, ev ->
-            if (ev.actionMasked == MotionEvent.ACTION_HOVER_MOVE || ev.actionMasked == MotionEvent.ACTION_HOVER_ENTER) {
-                val loc = IntArray(2)
-                v.getLocationInWindow(loc)
-                var glideOverlay: TvFocusGlideOverlay? = null
-                for (i in 0 until hostFrame.childCount) {
-                    val ch = hostFrame.getChildAt(i)
-                    if (ch is TvFocusGlideOverlay) { glideOverlay = ch; break }
-                }
-                hoveredCard = TvHoverHitTester.updateHoverAtWindowPos(scrim, loc[0] + ev.x, loc[1] + ev.y, glideOverlay, hoveredCard)
-            } else if (ev.actionMasked == MotionEvent.ACTION_HOVER_EXIT) {
-                var glideOverlay: TvFocusGlideOverlay? = null
-                for (i in 0 until hostFrame.childCount) {
-                    val ch = hostFrame.getChildAt(i)
-                    if (ch is TvFocusGlideOverlay) { glideOverlay = ch; break }
-                }
-                TvHoverHitTester.clearHover(glideOverlay, hoveredCard)
-                hoveredCard = null
-            }
-            false
-        }
         hostFrame.addView(scrim)
         currentOverlay = scrim
 
@@ -1290,6 +1292,43 @@ class GlassSideDrawerHost(
             }
         }
         toFront.forEach { it.bringToFront() }
+
+        var hoveredCard: View? = null
+        var lastHoverTime = -1L
+        var lastHoverX = -10f
+        var lastHoverY = -10f
+        val cachedLoc = IntArray(2)
+        val cachedOverlay = glideOverlay
+        scrim.setOnHoverListener { v, ev ->
+            if (ev.eventTime == lastHoverTime) return@setOnHoverListener false
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_ENTER -> {
+                    if (ev.actionMasked == MotionEvent.ACTION_HOVER_MOVE &&
+                        kotlin.math.abs(ev.x - lastHoverX) < 3f &&
+                        kotlin.math.abs(ev.y - lastHoverY) < 3f
+                    ) {
+                        return@setOnHoverListener false
+                    }
+                    lastHoverTime = ev.eventTime
+                    lastHoverX = ev.x
+                    lastHoverY = ev.y
+                    v.getLocationInWindow(cachedLoc)
+                    hoveredCard = TvHoverHitTester.updateHoverAtWindowPos(
+                        scrim,
+                        cachedLoc[0] + ev.x,
+                        cachedLoc[1] + ev.y,
+                        cachedOverlay,
+                        hoveredCard
+                    )
+                }
+                MotionEvent.ACTION_HOVER_EXIT -> {
+                    lastHoverTime = ev.eventTime
+                    TvHoverHitTester.clearHover(cachedOverlay, hoveredCard)
+                    hoveredCard = null
+                }
+            }
+            false
+        }
 
         if (!tokens.reduceMotion && tokens.animationSpeed > 0f && slidePx != 0f) {
             card.translationX = slidePx
