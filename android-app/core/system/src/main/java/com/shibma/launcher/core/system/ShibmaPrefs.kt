@@ -1,6 +1,7 @@
 package com.shibma.launcher.core.system
 
 import android.content.Context
+import com.shibma.launcher.core.design.GlassConfig
 import com.shibma.launcher.core.design.ThemeConfig
 import org.json.JSONArray
 import org.json.JSONObject
@@ -348,6 +349,110 @@ class ShibmaPrefs(context: Context) {
     fun verifyPin(pin: String): Boolean {
         val expected = prefs.getString("pin_hash", null) ?: return true
         return expected == sha256(pin)
+    }
+
+    fun resetAppearanceSettings() {
+        val cur = getThemeConfig()
+        val def = ThemeConfig()
+        saveThemeConfig(
+            cur.copy(
+                preset = def.preset,
+                isDark = def.isDark,
+                customAccentColor = null,
+                iconShape = def.iconShape,
+                fontChoice = def.fontChoice,
+                wallpaperStyle = def.wallpaperStyle,
+                customWallpaperUri = null,
+                backgroundDimAlpha = def.backgroundDimAlpha
+            )
+        )
+    }
+
+    fun resetAccentColor() {
+        saveThemeConfig(getThemeConfig().copy(customAccentColor = null))
+    }
+
+    fun resetWallpaperSettings() {
+        val def = ThemeConfig()
+        saveThemeConfig(
+            getThemeConfig().copy(
+                wallpaperStyle = def.wallpaperStyle,
+                customWallpaperUri = null,
+                backgroundDimAlpha = def.backgroundDimAlpha
+            )
+        )
+    }
+
+    fun resetLiquidGlassSettings() {
+        saveThemeConfig(getThemeConfig().copy(glass = GlassConfig()))
+    }
+
+    fun resetHomeScreenSettings() {
+        prefs.edit()
+            .remove("home_layout")
+            .remove("grid_columns")
+            .remove("icon_size_mode")
+            .remove("sort_order")
+            .remove("dash_clock")
+            .remove("dash_metrics")
+            .remove("dash_weather")
+            .remove("dash_recent")
+            .remove("dash_dock")
+            .remove("hero_showcase_enabled")
+            .apply()
+    }
+
+    fun resetNavigationSettings() {
+        val def = ThemeConfig()
+        saveThemeConfig(
+            getThemeConfig().copy(
+                animationSpeed = def.animationSpeed,
+                focusBorderWidthDp = def.focusBorderWidthDp,
+                reduceMotion = def.reduceMotion,
+                parallaxTilt = def.parallaxTilt
+            )
+        )
+        prefs.edit().remove("focus_glide_enabled").apply()
+    }
+
+    fun resetPerformanceSettings() {
+        prefs.edit()
+            .remove("low_ram_pref")
+            .remove("auto_update_check")
+            .remove("screensaver_delay_min")
+            .remove("sleep_timer_min")
+            .remove("sleep_timer_end_ms")
+            .apply()
+    }
+
+    fun resetInputSettings() {
+        prefs.edit()
+            .remove("air_mouse_enabled")
+            .remove("pointer_style")
+            .remove("pointer_size_dp")
+            .remove("pointer_speed")
+            .remove("pointer_autohide_sec")
+            .remove("caro_bridge_enabled")
+            .remove("caro_bridge_port")
+            .apply()
+    }
+
+    fun resetCustomAppOrder() {
+        prefs.edit()
+            .remove("custom_app_order_json")
+            .putString("sort_order", AppSortOrder.NAME_ASC.name)
+            .apply()
+    }
+
+    fun clearRecentPackages() {
+        prefs.edit().remove("recent_packages_json").apply()
+    }
+
+    fun clearPinnedPackages() {
+        prefs.edit()
+            .remove("pinned_packages")
+            .remove("pinned_packages_order_json")
+            .apply()
     }
 
     fun resetAll() {

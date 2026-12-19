@@ -2,6 +2,18 @@
 
 All notable changes to **Shibma Launcher** are documented in this file.
 
+## [v1.9.0] — Per-Section & Targeted Settings Reset Controls
+
+### Added
+- **Targeted Reset Helpers (`ShibmaPrefs`):** Added non-destructive reset methods so resetting one area never wipes unrelated customizations (`resetAppearanceSettings`, `resetAccentColor`, `resetWallpaperSettings`, `resetLiquidGlassSettings`, `resetHomeScreenSettings`, `resetNavigationSettings`, `resetPerformanceSettings`, `resetInputSettings`, `resetCustomAppOrder`, `clearRecentPackages`, `clearPinnedPackages`).
+- **Theme Studio Per-Section Resets (`ThemeStudioActivity`):**
+  - **Appearance:** `Default` accent reset pill, `Reset Wallpaper & Dim`, and `Reset Appearance Section`.
+  - **Liquid Glass:** `Reset Liquid Glass Settings` (profile, adaptive tint, and all 11 optical sliders).
+  - **Home Screen:** `Reset Custom App Order` (`A → Z`), `Clear Recently Used History`, and `Reset Home Layout & Dashboard`.
+  - **Navigation:** `Reset Navigation & Motion Settings`.
+  - **Performance & Backup:** `Reset Performance, RAM & Timers`, plus a confirmation dialog before **`Reset ALL Shibma Settings`**.
+- **Remote & Input Reset (`InputSettingsActivity`):** Added `Reset Remote & Air Mouse Settings` restoring cursor theme (`Prism`), size (`24 dp`), speed (`120%`), auto-hide (`5 s`), and bridge defaults (`5566`).
+
 ## [v1.8.0] — Liquid Glass Icons & Control Panels, Smooth Air-Mouse Hover, & Pinned-First Shelves
 
 ### Improved & Fixed

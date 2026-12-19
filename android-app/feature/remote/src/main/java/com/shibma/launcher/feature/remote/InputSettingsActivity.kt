@@ -178,6 +178,23 @@ class InputSettingsActivity : AppCompatActivity() {
             }
         )
 
+        col.addView(
+            TvGlassUi.makeActionRowCard(
+                context = this,
+                title = "Reset Remote & Air Mouse Settings",
+                subtitle = "Restores Prism cursor, 24 dp size, 120% speed, 5 s hide & port 5566",
+                iconKind = TvIconKind.UPDATE,
+                selected = false,
+                tokens = tokens.copy(accentColor = 0xFFF43F5E.toInt()),
+                lowRam = lowRam
+            ) {
+                prefs.resetInputSettings()
+                ShibmaAirMouseAccessibilityService.instance?.syncConfig()
+                Toast.makeText(this, "Remote & Air Mouse defaults restored", Toast.LENGTH_SHORT).show()
+                recreate()
+            }
+        )
+
         scroll.addView(col)
         rootFrame.addView(scroll)
         focusOverlay = TvGlassUi.attachFocusOverlay(rootFrame, tokens, prefs.isFocusGlideEnabled())

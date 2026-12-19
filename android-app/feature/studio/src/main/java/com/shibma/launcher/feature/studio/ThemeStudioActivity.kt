@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.shibma.launcher.core.design.AccentSwatches
 import com.shibma.launcher.core.design.FontChoice
+import com.shibma.launcher.core.design.GlassConfig
 import com.shibma.launcher.core.design.GlassProfileMode
 import com.shibma.launcher.core.design.GlassSideDrawerHost
 import com.shibma.launcher.core.design.IconShapePreset
@@ -414,6 +415,13 @@ class ThemeStudioActivity : AppCompatActivity() {
         swatchRow.addView(TvGlassUi.makeIconPill(this, "Custom Hex", TvIconKind.STUDIO, tokens, lowRam) {
             showCustomHexDialog()
         })
+        swatchRow.addView(TvGlassUi.makeIconPill(this, "Default", TvIconKind.UPDATE, tokens, lowRam) {
+            prefs.resetAccentColor()
+            themeConfig = prefs.getThemeConfig()
+            applyThemeLive()
+            rebuildAll()
+            Toast.makeText(this, "Accent colour reset to preset default", Toast.LENGTH_SHORT).show()
+        })
         sectionContainer.addView(swatchRow)
 
         addHeading("Icon Shape & Typography")
@@ -477,6 +485,42 @@ class ThemeStudioActivity : AppCompatActivity() {
                 lowRam = lowRam
             ) { v ->
                 updateThemeConfig { it.copy(backgroundDimAlpha = v / 100f) }
+            }
+        )
+
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(
+                context = this,
+                title = "Reset Wallpaper & Dim",
+                subtitle = "Restores Alpine Peaks scene & default 35% dim",
+                iconKind = TvIconKind.UPDATE,
+                selected = false,
+                tokens = tokens,
+                lowRam = lowRam
+            ) {
+                prefs.resetWallpaperSettings()
+                themeConfig = prefs.getThemeConfig()
+                applyThemeLive()
+                rebuildAll()
+                Toast.makeText(this, "Wallpaper reset to default", Toast.LENGTH_SHORT).show()
+            }
+        )
+
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(
+                context = this,
+                title = "Reset Appearance Section",
+                subtitle = "Restores preset, dark mode, accent, icon shape, font & wallpaper",
+                iconKind = TvIconKind.STOCK_HOME,
+                selected = false,
+                tokens = tokens.copy(accentColor = 0xFFF43F5E.toInt()),
+                lowRam = lowRam
+            ) {
+                prefs.resetAppearanceSettings()
+                themeConfig = prefs.getThemeConfig()
+                applyThemeLive()
+                rebuildAll()
+                Toast.makeText(this, "Appearance reset to defaults", Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -551,6 +595,22 @@ class ThemeStudioActivity : AppCompatActivity() {
                 TvGlassUi.makeSliderRow(this, label, range.first, range.second, init, step, suffix, tokens, lowRam, onChange)
             )
         }
+
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(
+                context = this,
+                title = "Reset Liquid Glass Settings",
+                subtitle = "Restores profile, adaptive tint & all 11 optical sliders to default",
+                iconKind = TvIconKind.UPDATE,
+                selected = false,
+                tokens = tokens.copy(accentColor = 0xFFF43F5E.toInt()),
+                lowRam = lowRam
+            ) {
+                updateThemeConfig { it.copy(glass = GlassConfig()) }
+                rebuildAll()
+                Toast.makeText(this, "Liquid Glass optics reset to defaults", Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 
     private fun buildHomeScreenSection() {
@@ -604,6 +664,52 @@ class ThemeStudioActivity : AppCompatActivity() {
         sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Optional Weather", "Fetch current weather when online", prefs.showWeatherSection(), tokens, lowRam, TvIconKind.DISPLAY) { prefs.setShowWeatherSection(it) })
         sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Recently Opened Shelf", "Horizontal recent apps row", prefs.showRecentRow(), tokens, lowRam, TvIconKind.APPS_GRID) { prefs.setShowRecentRow(it) })
         sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Top Shelf Dock", "Keep favourite apps anchored at top", prefs.showDockSection(), tokens, lowRam, TvIconKind.STAR) { prefs.setShowDockSection(it) })
+
+        addHeading("Reset Home Options")
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(
+                context = this,
+                title = "Reset Custom App Order",
+                subtitle = "Clears drag-and-drop arrangement & restores A → Z sort",
+                iconKind = TvIconKind.SORT,
+                selected = false,
+                tokens = tokens,
+                lowRam = lowRam
+            ) {
+                prefs.resetCustomAppOrder()
+                rebuildActiveSection()
+                Toast.makeText(this, "App grid order reset to A → Z", Toast.LENGTH_SHORT).show()
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(
+                context = this,
+                title = "Clear Recently Used History",
+                subtitle = "Empties the Recently Used row without unpinning apps",
+                iconKind = TvIconKind.UPDATE,
+                selected = false,
+                tokens = tokens,
+                lowRam = lowRam
+            ) {
+                prefs.clearRecentPackages()
+                Toast.makeText(this, "Recently Used history cleared", Toast.LENGTH_SHORT).show()
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(
+                context = this,
+                title = "Reset Home Layout & Dashboard",
+                subtitle = "Restores Modular layout, 4 columns, standard tiles & default toggles",
+                iconKind = TvIconKind.STOCK_HOME,
+                selected = false,
+                tokens = tokens.copy(accentColor = 0xFFF43F5E.toInt()),
+                lowRam = lowRam
+            ) {
+                prefs.resetHomeScreenSettings()
+                rebuildActiveSection()
+                Toast.makeText(this, "Home layout & dashboard reset to defaults", Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 
     private fun buildNavigationSection() {
@@ -682,13 +788,30 @@ class ThemeStudioActivity : AppCompatActivity() {
             TvGlassUi.makeActionRowCard(
                 context = this,
                 title = "Open Remote, Air Mouse & CARO Input Settings",
-                subtitle = "Prism pointer, speed, test area & UDP bridge",
+                subtitle = "Prism pointer, speed, test area, UDP bridge & reset defaults",
                 iconKind = TvIconKind.REMOTE,
                 selected = false,
                 tokens = tokens,
                 lowRam = lowRam
             ) {
                 TvTransitions.startActivitySmooth(this, Intent(this, InputSettingsActivity::class.java))
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(
+                context = this,
+                title = "Reset Navigation & Motion Settings",
+                subtitle = "Restores gliding halo, parallax lift, rim width & 100% speed",
+                iconKind = TvIconKind.UPDATE,
+                selected = false,
+                tokens = tokens.copy(accentColor = 0xFFF43F5E.toInt()),
+                lowRam = lowRam
+            ) {
+                prefs.resetNavigationSettings()
+                themeConfig = prefs.getThemeConfig()
+                applyThemeLive()
+                rebuildAll()
+                Toast.makeText(this, "Navigation & motion reset to defaults", Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -769,12 +892,37 @@ class ThemeStudioActivity : AppCompatActivity() {
             }
         )
         sectionContainer.addView(
-            TvGlassUi.makeActionRowCard(this, "Reset Shibma Settings", "Restores defaults without touching stock TV apps", TvIconKind.STOCK_HOME, false, tokens.copy(accentColor = 0xFFF43F5E.toInt()), lowRam) {
-                prefs.resetAll()
-                themeConfig = prefs.getThemeConfig()
+            TvGlassUi.makeActionRowCard(
+                context = this,
+                title = "Reset Performance, RAM & Timers",
+                subtitle = "Restores Auto Low RAM, auto-update check & clears idle/sleep timers",
+                iconKind = TvIconKind.UPDATE,
+                selected = false,
+                tokens = tokens,
+                lowRam = lowRam
+            ) {
+                prefs.resetPerformanceSettings()
                 applyThemeLive()
                 rebuildAll()
-                Toast.makeText(this, "Shibma defaults restored", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Performance & timer defaults restored", Toast.LENGTH_SHORT).show()
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(this, "Reset ALL Shibma Settings", "Restores every setting to default (stock TV apps stay untouched)", TvIconKind.STOCK_HOME, false, tokens.copy(accentColor = 0xFFF43F5E.toInt()), lowRam) {
+                drawerHost.showConfirmDialog(
+                    title = "Reset ALL Shibma Settings?",
+                    message = "This restores theme, Liquid Glass, layout, pinned dock, remote settings, and PIN lock to factory defaults. Your installed apps and stock TV launcher are never modified.",
+                    positiveLabel = "Reset Everything",
+                    negativeLabel = "Cancel",
+                    tokens = tokens.copy(accentColor = 0xFFF43F5E.toInt()),
+                    lowRam = lowRam
+                ) {
+                    prefs.resetAll()
+                    themeConfig = prefs.getThemeConfig()
+                    applyThemeLive()
+                    rebuildAll()
+                    Toast.makeText(this, "All Shibma defaults restored", Toast.LENGTH_SHORT).show()
+                }
             }
         )
     }
