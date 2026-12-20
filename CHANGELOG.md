@@ -2,6 +2,32 @@
 
 All notable changes to **Shibma Launcher** are documented in this file.
 
+## [v2.0.0] — Universal Android TV Edition, Real-Life GPU Shaders & Next-Gen Customization
+
+### Added — Universal Android TV Compatibility
+- **Universal Live TV & HDMI/AV Input Discovery (`AppDiscoveryRepository`):** Queries Android's `TvInputManager` (`HDMI 1–4`, `AV`, `Component`, `DisplayPort`, `Tuner`) across Sony, TCL, Hisense, Philips, Xiaomi, Nvidia Shield, Chromecast, Amlogic, MediaTek, Realtek, and Allwinner TVs — plus **20+ OEM Live TV / IPTV packages** and a **manual Preferred Live TV App override**.
+- **3-Tier Adaptive Hardware Auto-Tuning (`LowRamMonitor`):** Auto-detects **`Lite (≤ 1.2 GB RAM)`**, **`Balanced (1.5–2.5 GB)`**, and **`Flagship (3 GB+ / 4K)`** TVs to tune icon cache size, grid columns (`4 / 5 / 6`), blur scale, shader internal resolution, FPS cap, and 3D tilt automatically.
+- **TV Safe-Area / Overscan Calibration (`0–48 dp`), `configChanges` Stability & Safe Recovery Mode (`CrashRecoveryGuard`):** Prevents HDMI edge cropping on older TVs, avoids reloading on HDMI/remote reconnects, and auto-activates static Safe Mode if 3 rapid crashes ever occur.
+- **OEM-Aware Home Button Guide (`StockLauncherGuard`):** Tailored setup tips for Fire TV, Google TV, Xiaomi/PatchWall, Sony/TCL/Hisense, and generic Android TV boxes.
+- **Optional First-Run Setup Wizard:** Runs once on fresh installs (never interrupts upgrades) to display detected hardware tier, pick a starting shader or static scene, and show OEM Home tips.
+- **Generalized Companion Naming:** Updated UI wording across Control Center, Device Centre, Input Settings, and Phone Companion to **Universal / CARO** while preserving full protocol compatibility (`port 5566`).
+
+### Added — Real-Life GPU Shader Themes (OpenGL ES 2.0 · Android 7.0–15+)
+- **`ShaderBackdropView` + `ShaderLibraryGlsl`:** Adaptive-resolution (`0.32×–0.78×` GPU-upscaled) pure OpenGL ES 2.0 procedural shader engine working on legacy Mali-450 boxes up to modern 4K Smart TVs, with strict FPS caps (`15 / 20 / 30 / 60`), auto-pause when hidden, interactive focus light (`uFocusPos` / `uFocusColor`), and automatic EGL fallback.
+- **8 Real-Life Shader Themes:** *Liquid Caustics*, *Aurora Borealis*, *Molten Silk*, *Rain on Glass*, *Cosmic Nebula*, *Iridescent Film*, *Sunset Ocean*, and *Hearth Embers* — selectable in **Theme Studio → Live Shaders** (with Quality, Color Harmony, Speed, Intensity, FPS Cap, Interactive Light, Pause Behind Drawers, and Reset), **Control Center quick-cycler**, and **Screensaver**.
+
+### Upgraded — Liquid Glass Optics & Theme Presets
+- Added subtle **optical corner caustics** (warm top-left & cool bottom-right prismatic glow) on API 24–32 cards and **gentle 3D perspective focus tilt** on Balanced / Flagship TVs (`tilt3DEnabled` toggle).
+- Added 3 new built-in theme presets (9 total): **`Aurora Glass`**, **`Cinema Amber`**, and **`Frosted Obsidian`**.
+
+### Added — Smart TV Features & Extreme Customization
+- **Official System `DreamService` Screensaver (`ShibmaDreamService`):** Selectable directly inside Android TV *Settings → Screen saver* with live shaders, burn-in-safe drifting clock, weather, and Now Playing readout.
+- **Global Keyless Weather City Search (`WeatherRepository`):** Removed hardcoded default coordinates; search any city worldwide via Open-Meteo Geocoding with `°C / °F` toggle and WMO sky labels.
+- **Local TV Profiles (`Family` / `Kids` / `Guest` / Custom):** Independent pinned docks, hidden apps, locked apps, and Kids pinned-only mode with zero OS multi-user dependency.
+- **HDMI / Inputs Switcher Drawer, Voice Search (`RecognizerIntent`), Watch Next Shelf (API 26+), Opt-in Now Playing Controls (`ShibmaNowPlayingService`), Auto Day/Night Theme Schedule, Greeting Header & Custom Name, and 12h/24h Clock Override.**
+- **Backup/Restore v2 (`BackupRestoreManager`):** Exports & imports shaders, overscan, Live TV override, profiles, weather city, day/night schedule, greeting, and Watch Next/Now Playing toggles (backward-compatible with v1 backups).
+- **Unit Tests:** Added `ShaderModelsTest` (including strict ES 2.0 GLSL checks) and `UniversalTvCoreTest`.
+
 ## [v1.9.0] — Per-Section & Targeted Settings Reset Controls
 
 ### Added

@@ -63,7 +63,7 @@ class InputSettingsActivity : AppCompatActivity() {
             setTextColor(tokens.primaryTextColor)
         })
         col.addView(TextView(this).apply {
-            text = "Air Mouse cursor customization, connected HID devices & CARO TV Remote UDP bridge"
+            text = "Air Mouse cursor customization, connected HID devices & Universal / CARO UDP bridge"
             textSize = 12.5f
             setTextColor(tokens.secondaryTextColor)
             setPadding(0, dp(3), 0, dp(14))
@@ -73,7 +73,7 @@ class InputSettingsActivity : AppCompatActivity() {
             TvGlassUi.makeToggleRow(
                 context = this,
                 title = "Enable Air Mouse Overlay Pointer",
-                subtitle = "Shows virtual cursor when mouse or CARO air-mouse moves",
+                subtitle = "Shows virtual cursor when mouse or companion air-mouse moves",
                 initialChecked = prefs.isAirMouseEnabled(),
                 tokens = tokens,
                 lowRam = lowRam,
@@ -88,8 +88,8 @@ class InputSettingsActivity : AppCompatActivity() {
         col.addView(
             TvGlassUi.makeToggleRow(
                 context = this,
-                title = "CARO TV Remote UDP Bridge (Port ${prefs.getCaroBridgePort()})",
-                subtitle = "Local receiver at $ip:${prefs.getCaroBridgePort()} (works inside any app with Accessibility ON)",
+                title = "Phone Remote UDP Bridge (Port ${prefs.getCaroBridgePort()})",
+                subtitle = "Universal / CARO local receiver at $ip:${prefs.getCaroBridgePort()} (works inside any app with Accessibility ON)",
                 initialChecked = prefs.isCaroBridgeEnabled(),
                 tokens = tokens,
                 lowRam = lowRam,
@@ -99,7 +99,7 @@ class InputSettingsActivity : AppCompatActivity() {
                 ShibmaAirMouseAccessibilityService.instance?.syncConfig()
                 Toast.makeText(
                     this,
-                    if (checked) "CARO Bridge enabled on $ip:${prefs.getCaroBridgePort()}" else "CARO Bridge paused",
+                    if (checked) "Remote UDP Bridge enabled on $ip:${prefs.getCaroBridgePort()}" else "Remote UDP Bridge paused",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -154,7 +154,7 @@ class InputSettingsActivity : AppCompatActivity() {
             TvGlassUi.makeActionRowCard(
                 context = this,
                 title = "Cross-App Global Air Mouse (Accessibility): ${if (a11yRunning) "ACTIVE" else "Tap to Enable"}",
-                subtitle = "Required to use CARO UDP Mouse inside YouTube, NetMirror & other apps · Inputs: ${connected.joinToString(", ").ifBlank { "TV Remote" }}",
+                subtitle = "Required to use Phone Air Mouse inside other apps · Inputs: ${connected.joinToString(", ").ifBlank { "TV Remote" }}",
                 iconKind = TvIconKind.CHECK,
                 selected = a11yRunning,
                 tokens = tokens,

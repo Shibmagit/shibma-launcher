@@ -11,13 +11,20 @@ import android.util.LruCache
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
+enum class HardwareTier(val displayName: String) {
+    LITE("Lite (1 GB RAM / Legacy Box)"),
+    BALANCED("Balanced (1.5–2.5 GB TV)"),
+    FLAGSHIP("Flagship (3 GB+ / 4K Smart TV)")
+}
+
 data class MemorySnapshot(
     val totalRamMb: Long,
     val availableRamMb: Long,
     val appHeapUsedMb: Long,
     val appHeapMaxMb: Long,
     val systemLowRamFlag: Boolean,
-    val lowRamRecommended: Boolean
+    val lowRamRecommended: Boolean,
+    val hardwareTier: HardwareTier = if (lowRamRecommended) HardwareTier.LITE else HardwareTier.BALANCED
 )
 
 data class LowRamPolicy(
@@ -26,7 +33,12 @@ data class LowRamPolicy(
     val maxIconPx: Int,
     val gridColumns: Int,
     val enableAnimations: Boolean,
-    val recyclerItemCacheSize: Int
+    val recyclerItemCacheSize: Int,
+    val tier: HardwareTier = if (enabled) HardwareTier.LITE else HardwareTier.BALANCED,
+    val blurScale: Float = if (enabled) 0.20f else 0.28f,
+    val shaderScale: Float = if (enabled) 0.32f else 0.52f,
+    val shaderFpsCap: Int = if (enabled) 24 else 30,
+    val allow3DTilt: Boolean = !enabled
 )
 
 object LowRamMonitor {
@@ -47,38 +59,71 @@ object LowRamMonitor {
         val heapUsedMb = ((runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)).coerceAtLeast(0L)
         val heapMaxMb = (runtime.maxMemory() / (1024L * 1024L)).coerceAtLeast(1L)
 
-        val lowRam = isLowRamHardware(totalMb, am.isLowRamDevice)
+        val tier = detectTier(totalMb, am.isLowRamDevice)
+        val lowRam = tier == HardwareTier.LITE
         return MemorySnapshot(
             totalRamMb = totalMb,
             availableRamMb = availMb,
             appHeapUsedMb = heapUsedMb,
             appHeapMaxMb = heapMaxMb,
             systemLowRamFlag = am.isLowRamDevice,
-            lowRamRecommended = lowRam
+            lowRamRecommended = lowRam,
+            hardwareTier = tier
         )
     }
 
-    fun isLowRamHardware(totalRamMb: Long, systemLowRamFlag: Boolean): Boolean =
-        systemLowRamFlag || totalRamMb <= 1280L
+    fun detectTier(totalRamMb: Long, systemLowRamFlag: Boolean): HardwareTier = when {
+        systemLowRamFlag || totalRamMb <= 1280L -> HardwareTier.LITE
+        totalRamMb >= 2700L -> HardwareTier.FLAGSHIP
+        else -> HardwareTier.BALANCED
+    }
 
-    fun policyFor(lowRamMode: Boolean): LowRamPolicy {
-        return if (lowRamMode) {
-            LowRamPolicy(
+    fun isLowRamHardware(totalRamMb: Long, systemLowRamFlag: Boolean): Boolean =
+        detectTier(totalRamMb, systemLowRamFlag) == HardwareTier.LITE
+
+    fun policyFor(lowRamMode: Boolean): LowRamPolicy =
+        policyForTier(if (lowRamMode) HardwareTier.LITE else HardwareTier.BALANCED)
+
+    fun policyForTier(tier: HardwareTier): LowRamPolicy {
+        return when (tier) {
+            HardwareTier.LITE -> LowRamPolicy(
                 enabled = true,
-                iconCacheSizeKb = 8192, // Sharp ARGB_8888 icons & banners cleanly bounded to 8 MB
+                iconCacheSizeKb = 8192,
                 maxIconPx = 160,
                 gridColumns = 4,
                 enableAnimations = false,
-                recyclerItemCacheSize = 4
+                recyclerItemCacheSize = 4,
+                tier = tier,
+                blurScale = 0.20f,
+                shaderScale = 0.32f,
+                shaderFpsCap = 24,
+                allow3DTilt = false
             )
-        } else {
-            LowRamPolicy(
+            HardwareTier.BALANCED -> LowRamPolicy(
                 enabled = false,
                 iconCacheSizeKb = 16384,
                 maxIconPx = 192,
                 gridColumns = 5,
                 enableAnimations = true,
-                recyclerItemCacheSize = 6
+                recyclerItemCacheSize = 6,
+                tier = tier,
+                blurScale = 0.28f,
+                shaderScale = 0.52f,
+                shaderFpsCap = 30,
+                allow3DTilt = true
+            )
+            HardwareTier.FLAGSHIP -> LowRamPolicy(
+                enabled = false,
+                iconCacheSizeKb = 28672,
+                maxIconPx = 240,
+                gridColumns = 6,
+                enableAnimations = true,
+                recyclerItemCacheSize = 10,
+                tier = tier,
+                blurScale = 0.35f,
+                shaderScale = 0.78f,
+                shaderFpsCap = 60,
+                allow3DTilt = true
             )
         }
     }

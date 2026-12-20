@@ -2,6 +2,7 @@ package com.shibma.launcher.core.system
 
 import android.content.Context
 import com.shibma.launcher.core.design.GlassConfig
+import com.shibma.launcher.core.design.ShaderConfig
 import com.shibma.launcher.core.design.ThemeConfig
 import org.json.JSONArray
 import org.json.JSONObject
@@ -107,25 +108,100 @@ class ShibmaPrefs(context: Context) {
     fun isFocusGlideEnabled(): Boolean = prefs.getBoolean("focus_glide_enabled", true)
     fun setFocusGlideEnabled(v: Boolean) = prefs.edit().putBoolean("focus_glide_enabled", v).apply()
 
-    // Weather caching
-    fun getWeatherCity(): String = prefs.getString("weather_city", "27.7172,85.3240") ?: "27.7172,85.3240"
+    // Weather (no hardcoded city — user searches globally via Open-Meteo Geocoding)
+    fun getWeatherCity(): String = prefs.getString("weather_city", "") ?: ""
     fun setWeatherCoords(coords: String) = prefs.edit().putString("weather_city", coords).apply()
+    fun getWeatherCityLabel(): String = prefs.getString("weather_city_label", "") ?: ""
+    fun setWeatherCityLabel(label: String) = prefs.edit().putString("weather_city_label", label).apply()
+    fun isWeatherFahrenheit(): Boolean = prefs.getBoolean("weather_fahrenheit", false)
+    fun setWeatherFahrenheit(v: Boolean) = prefs.edit().putBoolean("weather_fahrenheit", v).apply()
     fun getCachedWeatherSummary(): String = prefs.getString("weather_cached", "") ?: ""
     fun setCachedWeatherSummary(summary: String) = prefs.edit().putString("weather_cached", summary).apply()
 
-    // App collections (keeps ordered Top Shelf list synchronized with pinned set)
-    fun getPinnedPackages(): Set<String> = prefs.getStringSet("pinned_packages", emptySet())?.toSet() ?: emptySet()
+    // Universal TV settings (Overscan safe-area, Live TV override, Day/Night schedule, Clock/Greeting, Setup)
+    fun getOverscanMarginDp(): Int = prefs.getInt("overscan_margin_dp", 0).coerceIn(0, 48)
+    fun setOverscanMarginDp(dp: Int) = prefs.edit().putInt("overscan_margin_dp", dp.coerceIn(0, 48)).apply()
+    fun getPreferredLiveTvPackage(): String = prefs.getString("preferred_live_tv_pkg", "") ?: ""
+    fun setPreferredLiveTvPackage(pkg: String) = prefs.edit().putString("preferred_live_tv_pkg", pkg.trim()).apply()
+    fun isDayNightScheduleEnabled(): Boolean = prefs.getBoolean("day_night_schedule_enabled", false)
+    fun setDayNightScheduleEnabled(v: Boolean) = prefs.edit().putBoolean("day_night_schedule_enabled", v).apply()
+    fun getDayStartHour(): Int = prefs.getInt("day_start_hour", 7).coerceIn(0, 23)
+    fun setDayStartHour(h: Int) = prefs.edit().putInt("day_start_hour", h.coerceIn(0, 23)).apply()
+    fun getNightStartHour(): Int = prefs.getInt("night_start_hour", 19).coerceIn(0, 23)
+    fun setNightStartHour(h: Int) = prefs.edit().putInt("night_start_hour", h.coerceIn(0, 23)).apply()
+    fun getClockFormatMode(): String = prefs.getString("clock_format_mode", "AUTO") ?: "AUTO" // AUTO, 12H, 24H
+    fun setClockFormatMode(mode: String) = prefs.edit().putString("clock_format_mode", mode).apply()
+    fun isGreetingEnabled(): Boolean = prefs.getBoolean("greeting_enabled", true)
+    fun setGreetingEnabled(v: Boolean) = prefs.edit().putBoolean("greeting_enabled", v).apply()
+    fun getGreetingName(): String = prefs.getString("greeting_name", "") ?: ""
+    fun setGreetingName(name: String) = prefs.edit().putString("greeting_name", name.trim()).apply()
+    fun isWatchNextEnabled(): Boolean = prefs.getBoolean("watch_next_enabled", true)
+    fun setWatchNextEnabled(v: Boolean) = prefs.edit().putBoolean("watch_next_enabled", v).apply()
+    fun isNowPlayingEnabled(): Boolean = prefs.getBoolean("now_playing_enabled", false)
+    fun setNowPlayingEnabled(v: Boolean) = prefs.edit().putBoolean("now_playing_enabled", v).apply()
+    fun isVoiceSearchEnabled(): Boolean = prefs.getBoolean("voice_search_enabled", true)
+    fun setVoiceSearchEnabled(v: Boolean) = prefs.edit().putBoolean("voice_search_enabled", v).apply()
+    fun isFirstRunCompleted(): Boolean = prefs.getBoolean("first_run_completed", false)
+    fun setFirstRunCompleted(v: Boolean) = prefs.edit().putBoolean("first_run_completed", v).apply()
+    fun hasAnySavedCustomization(): Boolean =
+        prefs.contains("theme_config_json") || prefs.contains("pinned_packages") || prefs.contains("home_layout")
+
+    // Lightweight local launcher profiles (Family / Kids / Guest / Custom)
+    fun getProfiles(): List<LauncherProfile> =
+        LauncherProfile.parseList(prefs.getString("launcher_profiles_json", null))
+
+    fun saveProfiles(profiles: List<LauncherProfile>) {
+        val safe = if (profiles.isEmpty()) LauncherProfile.DEFAULTS else profiles
+        prefs.edit().putString("launcher_profiles_json", LauncherProfile.serializeList(safe)).apply()
+    }
+
+    fun getActiveProfileId(): String =
+        prefs.getString("active_profile_id", LauncherProfile.DEFAULT_ID) ?: LauncherProfile.DEFAULT_ID
+
+    fun getActiveProfile(): LauncherProfile {
+        val id = getActiveProfileId()
+        return getProfiles().firstOrNull { it.id == id } ?: getProfiles().first()
+    }
+
+    fun setActiveProfileId(id: String) {
+        prefs.edit().putString("active_profile_id", id).apply()
+    }
+
+    fun addProfile(name: String, isKidsMode: Boolean, accentOverride: Int? = null): LauncherProfile {
+        val cleanId = name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "profile_${System.currentTimeMillis()}" }
+        val existing = getProfiles().toMutableList()
+        val uniqueId = if (existing.any { it.id == cleanId }) "${cleanId}_${System.currentTimeMillis() % 1000}" else cleanId
+        val created = LauncherProfile(id = uniqueId, name = name.trim(), isKidsMode = isKidsMode, restrictToPinnedInKids = isKidsMode, accentOverride = accentOverride)
+        existing.add(created)
+        saveProfiles(existing)
+        return created
+    }
+
+    fun deleteProfile(id: String) {
+        if (id == LauncherProfile.DEFAULT_ID) return
+        val next = getProfiles().filterNot { it.id == id }
+        saveProfiles(next)
+        if (getActiveProfileId() == id) setActiveProfileId(LauncherProfile.DEFAULT_ID)
+    }
+
+    private fun profileKey(base: String): String {
+        val id = getActiveProfileId()
+        return if (id == LauncherProfile.DEFAULT_ID) base else "profile_${id}_$base"
+    }
+
+    // App collections (keeps ordered Top Shelf list synchronized with active profile's pinned set)
+    fun getPinnedPackages(): Set<String> = prefs.getStringSet(profileKey("pinned_packages"), emptySet())?.toSet() ?: emptySet()
 
     fun setPinnedPackages(set: Set<String>) {
         val currentOrdered = getOrderedPinnedPackages().filter { it in set }.toMutableList()
         set.forEach { if (it !in currentOrdered) currentOrdered.add(it) }
         saveOrderedPinnedList(currentOrdered)
-        prefs.edit().putStringSet("pinned_packages", set).apply()
+        prefs.edit().putStringSet(profileKey("pinned_packages"), set).apply()
     }
 
     fun getOrderedPinnedPackages(): List<String> {
         val rawSet = getPinnedPackages()
-        val raw = prefs.getString("pinned_packages_order_json", null)
+        val raw = prefs.getString(profileKey("pinned_packages_order_json"), null)
         val parsed = if (!raw.isNullOrBlank()) {
             runCatching {
                 val arr = JSONArray(raw)
@@ -153,7 +229,7 @@ class ShibmaPrefs(context: Context) {
 
     private fun saveOrderedPinnedList(list: List<String>) {
         val arr = JSONArray().apply { list.forEach { put(it) } }
-        prefs.edit().putString("pinned_packages_order_json", arr.toString()).apply()
+        prefs.edit().putString(profileKey("pinned_packages_order_json"), arr.toString()).apply()
     }
 
     fun togglePinnedPackage(pkg: String): Boolean {
@@ -169,18 +245,18 @@ class ShibmaPrefs(context: Context) {
             true
         }
         saveOrderedPinnedList(ordered)
-        prefs.edit().putStringSet("pinned_packages", next).apply()
+        prefs.edit().putStringSet(profileKey("pinned_packages"), next).apply()
         return added
     }
 
-    fun getHiddenPackages(): Set<String> = prefs.getStringSet("hidden_packages", emptySet())?.toSet() ?: emptySet()
-    fun setHiddenPackages(set: Set<String>) = prefs.edit().putStringSet("hidden_packages", set).apply()
+    fun getHiddenPackages(): Set<String> = prefs.getStringSet(profileKey("hidden_packages"), emptySet())?.toSet() ?: emptySet()
+    fun setHiddenPackages(set: Set<String>) = prefs.edit().putStringSet(profileKey("hidden_packages"), set).apply()
     fun hidePackage(pkg: String) = setHiddenPackages(getHiddenPackages() + pkg)
     fun unhidePackage(pkg: String) = setHiddenPackages(getHiddenPackages() - pkg)
-    fun clearHiddenPackages() = prefs.edit().remove("hidden_packages").apply()
+    fun clearHiddenPackages() = prefs.edit().remove(profileKey("hidden_packages")).apply()
 
-    fun getLockedPackages(): Set<String> = prefs.getStringSet("locked_packages", emptySet())?.toSet() ?: emptySet()
-    fun setLockedPackages(set: Set<String>) = prefs.edit().putStringSet("locked_packages", set).apply()
+    fun getLockedPackages(): Set<String> = prefs.getStringSet(profileKey("locked_packages"), emptySet())?.toSet() ?: emptySet()
+    fun setLockedPackages(set: Set<String>) = prefs.edit().putStringSet(profileKey("locked_packages"), set).apply()
     fun toggleLockedPackage(pkg: String): Boolean {
         val next = getLockedPackages().toMutableSet()
         val locked = if (next.contains(pkg)) {
@@ -387,6 +463,30 @@ class ShibmaPrefs(context: Context) {
         saveThemeConfig(getThemeConfig().copy(glass = GlassConfig()))
     }
 
+    fun resetShaderSettings() {
+        saveThemeConfig(getThemeConfig().copy(shader = ShaderConfig()))
+    }
+
+    fun resetUniversalTvSettings() {
+        prefs.edit()
+            .remove("overscan_margin_dp")
+            .remove("preferred_live_tv_pkg")
+            .remove("day_night_schedule_enabled")
+            .remove("day_start_hour")
+            .remove("night_start_hour")
+            .remove("clock_format_mode")
+            .remove("greeting_enabled")
+            .remove("greeting_name")
+            .remove("weather_city")
+            .remove("weather_city_label")
+            .remove("weather_fahrenheit")
+            .remove("weather_cached")
+            .remove("watch_next_enabled")
+            .remove("now_playing_enabled")
+            .remove("voice_search_enabled")
+            .apply()
+    }
+
     fun resetHomeScreenSettings() {
         prefs.edit()
             .remove("home_layout")
@@ -450,8 +550,8 @@ class ShibmaPrefs(context: Context) {
 
     fun clearPinnedPackages() {
         prefs.edit()
-            .remove("pinned_packages")
-            .remove("pinned_packages_order_json")
+            .remove(profileKey("pinned_packages"))
+            .remove(profileKey("pinned_packages_order_json"))
             .apply()
     }
 

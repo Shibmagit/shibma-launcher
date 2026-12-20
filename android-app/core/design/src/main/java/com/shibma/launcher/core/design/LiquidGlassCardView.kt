@@ -67,6 +67,8 @@ class LiquidGlassCardView @JvmOverloads constructor(
     private val restRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val innerRecessPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val innerBevelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val cornerCausticWarmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val cornerCausticCoolPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val specularFocusRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val sweepMatrix = Matrix()
@@ -108,6 +110,8 @@ class LiquidGlassCardView @JvmOverloads constructor(
             scaleX = 1f
             scaleY = 1f
             translationY = 0f
+            rotationX = 0f
+            rotationY = 0f
         }
         if (backdropSource != null) {
             post { refreshBackdropBlur() }
@@ -151,6 +155,8 @@ class LiquidGlassCardView @JvmOverloads constructor(
             scaleX = 1f
             scaleY = 1f
             translationY = 0f
+            rotationX = 0f
+            rotationY = 0f
             invalidate()
         }
     }
@@ -356,6 +362,12 @@ class LiquidGlassCardView @JvmOverloads constructor(
             focusedNow && tokens.parallaxTilt && customFocusScale >= 1.04f -> -dp(2.5f)
             else -> 0f
         }
+        val allowTilt = tokens.tilt3DEnabled && !tokens.lowRamMode && tokens.parallaxTilt && customFocusScale >= 1.04f
+        val targetRotX = if (allowTilt && focusedNow && !pressedNow) 2.2f else 0f
+        val targetRotY = if (allowTilt && focusedNow && !pressedNow) -2.2f else 0f
+        if (allowTilt) {
+            cameraDistance = resources.displayMetrics.density * 5200f
+        }
         val dur = when {
             pressedNow -> 68L
             focusedNow -> (175f / speed).toLong()
@@ -371,6 +383,8 @@ class LiquidGlassCardView @JvmOverloads constructor(
             .scaleX(targetScale)
             .scaleY(targetScale)
             .translationY(targetLiftY)
+            .rotationX(targetRotX)
+            .rotationY(targetRotY)
             .setInterpolator(interp)
             .setDuration(dur)
             .start()
@@ -507,6 +521,26 @@ class LiquidGlassCardView @JvmOverloads constructor(
             null
         )
 
+        // Subtle optical corner caustics (API 24+ warm top-left & cool bottom-right spectral refraction glow)
+        val causticR = (w.coerceAtMost(h) * 0.72f).coerceAtLeast(dp(20f))
+        val causticA = (36 * g.cornerIllumination * g.chromaticDispersion.coerceIn(0.2f, 1.4f)).toInt().coerceIn(0, 68)
+        cornerCausticWarmPaint.shader = RadialGradient(
+            dp(4f),
+            dp(4f),
+            causticR,
+            intArrayOf(Color.argb(causticA, 255, 198, 224), Color.TRANSPARENT),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        cornerCausticCoolPaint.shader = RadialGradient(
+            w - dp(4f),
+            h - dp(4f),
+            causticR,
+            intArrayOf(withAlpha(0xFF38BDF8.toInt(), causticA), Color.TRANSPARENT),
+            null,
+            Shader.TileMode.CLAMP
+        )
+
         // Sub-surface dark recess hairline + faint inner specular bevel for optical depth
         innerRecessPaint.strokeWidth = dp(0.75f)
         innerRecessPaint.color = Color.argb(if (tokens.isDark) 48 else 22, 0, 0, 0)
@@ -607,8 +641,12 @@ class LiquidGlassCardView @JvmOverloads constructor(
         // Children render first cleanly clipped by hardware ViewOutlineProvider (clipToOutline = true)
         super.dispatchDraw(canvas)
 
-        // Convex glass top-left dome reflection + subtle upper specular lip
+        // Convex glass top-left dome reflection + subtle upper specular lip + corner caustics
         canvas.drawRoundRect(boundsRect, r, r, curvedDomePaint)
+        if (tokens.glass.chromaticDispersion > 0.15f && tokens.glass.cornerIllumination > 0.1f) {
+            canvas.drawRoundRect(boundsRect, r, r, cornerCausticWarmPaint)
+            canvas.drawRoundRect(boundsRect, r, r, cornerCausticCoolPaint)
+        }
         lipRect.set(rimHalf, rimHalf, width - rimHalf, (height * 0.34f).coerceAtLeast(dp(12f)))
         canvas.drawRoundRect(lipRect, r, r, topLipPaint)
 

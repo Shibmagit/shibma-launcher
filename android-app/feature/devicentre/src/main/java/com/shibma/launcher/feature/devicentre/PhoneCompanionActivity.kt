@@ -278,7 +278,7 @@ class PhoneCompanionActivity : AppCompatActivity() {
               <option value="backup">Launcher Backup / Theme JSON</option>
             </select>
             <input type="file" id="file" />
-            <button onclick="sendFile()">Send to CARO / Shibma TV</button>
+            <button onclick="sendFile()">Send to Shibma TV</button>
             <p id="status"></p>
           </div>
           <div class="card">

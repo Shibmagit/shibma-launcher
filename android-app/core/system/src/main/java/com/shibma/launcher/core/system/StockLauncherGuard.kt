@@ -54,6 +54,22 @@ object StockLauncherGuard {
         }.getOrDefault(false)
     }
 
+    fun getOemHomeGuidance(manufacturer: String): String {
+        val m = manufacturer.lowercase()
+        return when {
+            m.contains("amazon") ->
+                "Fire TV restricts replacing Home directly. Keep Shibma installed, launch it from Apps, or use an ADB/Button-Mapper shortcut to map Home."
+            m.contains("google") || m.contains("onn") ->
+                "Google TV may hide the Default Home picker. Open System Settings → Apps → Special App Access or use ADB if you want Shibma as default Home."
+            m.contains("xiaomi") || m.contains("redmi") ->
+                "Mi Box / Xiaomi TV uses PatchWall as stock Home. Open Settings → Apps → Default Apps, or switch cleanly via Shibma Control Center."
+            m.contains("sony") || m.contains("tcl") || m.contains("hisense") || m.contains("philips") ->
+                "Smart TV firmware keeps its built-in Live TV & HDMI menus active. Shibma registers safely alongside the OEM launcher without disabling it."
+            else ->
+                "Shibma stays safely alongside your box's stock launcher. Use Default Home App Chooser to switch anytime."
+        }
+    }
+
     fun openSystemHomeChooser(context: Context): Boolean {
         val homeSettings = Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching {

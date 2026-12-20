@@ -43,7 +43,13 @@ enum class TvIconKind {
     FOLDER,
     PLUS,
     MOVE_LEFT,
-    MOVE_RIGHT
+    MOVE_RIGHT,
+    INPUTS,
+    MIC,
+    PROFILE,
+    SHADER,
+    MUSIC,
+    SUN_MOON
 }
 
 /**
@@ -364,6 +370,55 @@ class TvVectorDrawable(
             TvIconKind.MOVE_RIGHT -> {
                 canvas.drawLine(x(0.34f), y(0.24f), x(0.66f), y(0.50f), strokePaint)
                 canvas.drawLine(x(0.66f), y(0.50f), x(0.34f), y(0.76f), strokePaint)
+            }
+
+            TvIconKind.INPUTS -> {
+                canvas.drawRoundRect(RectF(x(0.14f), y(0.30f), x(0.86f), y(0.76f)), s * 0.08f, s * 0.08f, strokePaint)
+                canvas.drawLine(x(0.30f), y(0.53f), x(0.70f), y(0.53f), strokePaint)
+                canvas.drawLine(x(0.36f), y(0.30f), x(0.36f), y(0.16f), strokePaint)
+                canvas.drawLine(x(0.64f), y(0.30f), x(0.64f), y(0.16f), strokePaint)
+            }
+
+            TvIconKind.MIC -> {
+                canvas.drawRoundRect(RectF(x(0.36f), y(0.16f), x(0.64f), y(0.56f)), s * 0.14f, s * 0.14f, strokePaint)
+                canvas.drawArc(RectF(x(0.24f), y(0.34f), x(0.76f), y(0.72f)), 0f, 180f, false, strokePaint)
+                canvas.drawLine(x(0.50f), y(0.72f), x(0.50f), y(0.86f), strokePaint)
+                canvas.drawLine(x(0.34f), y(0.86f), x(0.66f), y(0.86f), strokePaint)
+            }
+
+            TvIconKind.PROFILE -> {
+                canvas.drawCircle(x(0.50f), y(0.33f), s * 0.16f, strokePaint)
+                canvas.drawArc(RectF(x(0.18f), y(0.56f), x(0.82f), y(1.00f)), 195f, 150f, false, strokePaint)
+            }
+
+            TvIconKind.SHADER -> {
+                path.reset()
+                path.moveTo(x(0.50f), y(0.12f))
+                path.lineTo(x(0.60f), y(0.40f))
+                path.lineTo(x(0.88f), y(0.50f))
+                path.lineTo(x(0.60f), y(0.60f))
+                path.lineTo(x(0.50f), y(0.88f))
+                path.lineTo(x(0.40f), y(0.60f))
+                path.lineTo(x(0.12f), y(0.50f))
+                path.lineTo(x(0.40f), y(0.40f))
+                path.close()
+                canvas.drawPath(path, strokePaint)
+            }
+
+            TvIconKind.MUSIC -> {
+                canvas.drawCircle(x(0.30f), y(0.74f), s * 0.10f, fillPaint)
+                canvas.drawCircle(x(0.72f), y(0.64f), s * 0.10f, fillPaint)
+                canvas.drawLine(x(0.40f), y(0.72f), x(0.40f), y(0.24f), strokePaint)
+                canvas.drawLine(x(0.82f), y(0.62f), x(0.82f), y(0.16f), strokePaint)
+                canvas.drawLine(x(0.40f), y(0.24f), x(0.82f), y(0.16f), strokePaint)
+            }
+
+            TvIconKind.SUN_MOON -> {
+                canvas.drawCircle(x(0.50f), y(0.50f), s * 0.21f, strokePaint)
+                canvas.drawLine(x(0.50f), y(0.13f), x(0.50f), y(0.21f), strokePaint)
+                canvas.drawLine(x(0.50f), y(0.79f), x(0.50f), y(0.87f), strokePaint)
+                canvas.drawLine(x(0.13f), y(0.50f), x(0.21f), y(0.50f), strokePaint)
+                canvas.drawLine(x(0.79f), y(0.50f), x(0.87f), y(0.50f), strokePaint)
             }
         }
     }

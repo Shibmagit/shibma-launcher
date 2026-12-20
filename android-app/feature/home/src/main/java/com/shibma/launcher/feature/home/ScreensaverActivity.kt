@@ -11,6 +11,8 @@ import android.graphics.Path
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -25,6 +27,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.ColorUtils
 import com.shibma.launcher.core.design.LiquidGlassBackdropView
 import com.shibma.launcher.core.design.LiquidGlassCardView
+import com.shibma.launcher.core.design.ShaderBackdropView
+import com.shibma.launcher.core.design.ShaderTheme
 import com.shibma.launcher.core.design.ThemeConfig
 import com.shibma.launcher.core.design.ThemeEngine
 import com.shibma.launcher.core.design.ThemeTokens
@@ -34,58 +38,97 @@ import com.shibma.launcher.core.design.WallpaperStyle
 import com.shibma.launcher.core.system.LowRamMonitor
 import com.shibma.launcher.core.system.ShibmaPrefs
 import kotlin.math.sin
+import kotlin.random.Random
 
 /**
- * Apple TV Aerial Nature & Ambient Screensaver:
- * - Showcases inbuilt high-detail scenic nature wallpapers (Alpine Peaks, Northern Lights,
- *   Pacific Horizon, Canyon Stars) or user wallpaper with subtle starlight motes
- * - Press DPAD Left/Right to cycle nature scenes live; any other key returns smoothly to Home
+ * Ambient Screensaver showcasing both real-life GLSL Shader Themes and Nature Scenes:
+ * - Press DPAD Left/Right to cycle live shaders & nature wallpapers in real time
+ * - Burn-in-safe drifting editorial clock, optional weather & Now Playing readout
  */
 class ScreensaverActivity : AppCompatActivity() {
 
-    private val natureScenes = listOf(
-        WallpaperStyle.ALPINE_TWILIGHT,
-        WallpaperStyle.AURORA_FOREST,
-        WallpaperStyle.OCEAN_HORIZON,
-        WallpaperStyle.DESERT_NIGHT
+    private val sceneItems: List<Pair<ShaderTheme, WallpaperStyle>> = listOf(
+        ShaderTheme.AURORA_BOREALIS to WallpaperStyle.AURORA_FOREST,
+        ShaderTheme.LIQUID_CAUSTICS to WallpaperStyle.OCEAN_HORIZON,
+        ShaderTheme.RAIN_GLASS to WallpaperStyle.ALPINE_TWILIGHT,
+        ShaderTheme.MOLTEN_SILK to WallpaperStyle.AMBIENT_ORBS,
+        ShaderTheme.COSMIC_NEBULA to WallpaperStyle.DESERT_NIGHT,
+        ShaderTheme.IRIDESCENT_FILM to WallpaperStyle.DEEP_OBSIDIAN,
+        ShaderTheme.SUNSET_OCEAN to WallpaperStyle.OCEAN_HORIZON,
+        ShaderTheme.HEARTH_EMBERS to WallpaperStyle.DESERT_NIGHT,
+        ShaderTheme.OFF to WallpaperStyle.ALPINE_TWILIGHT,
+        ShaderTheme.OFF to WallpaperStyle.AURORA_FOREST,
+        ShaderTheme.OFF to WallpaperStyle.OCEAN_HORIZON,
+        ShaderTheme.OFF to WallpaperStyle.DESERT_NIGHT
     )
     private var sceneIdx = 0
     private var customBitmap: Bitmap? = null
     private lateinit var baseConfig: ThemeConfig
+    private lateinit var prefs: ShibmaPrefs
     private var lowRam = false
+    private var shaderScale = 0.45f
+    private var shaderFps = 30
+    private lateinit var shaderView: ShaderBackdropView
     private lateinit var backdropView: LiquidGlassBackdropView
+    private lateinit var overlayView: AerialHorizonView
+    private lateinit var infoCol: LinearLayout
     private lateinit var hintTextView: TextView
+
+    private val shiftHandler = Handler(Looper.getMainLooper())
+    private val burnInShift = object : Runnable {
+        override fun run() {
+            if (!isFinishing && ::infoCol.isInitialized) {
+                infoCol.animate()
+                    .translationX(Random.nextInt(-16, 17).toFloat())
+                    .translationY(Random.nextInt(-12, 13).toFloat())
+                    .setDuration(900L)
+                    .start()
+                shiftHandler.postDelayed(this, 60_000L)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val prefs = ShibmaPrefs(this)
+        prefs = ShibmaPrefs(this)
         val snap = LowRamMonitor.readSnapshot(this)
+        val policy = LowRamMonitor.policyForTier(snap.hardwareTier)
         lowRam = prefs.resolveLowRamActive(snap.lowRamRecommended)
+        shaderScale = policy.shaderScale
+        shaderFps = policy.shaderFpsCap
         baseConfig = prefs.getThemeConfig()
 
-        sceneIdx = natureScenes.indexOf(baseConfig.wallpaperStyle).let { if (it >= 0) it else 0 }
-        customBitmap = if (baseConfig.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE && !baseConfig.customWallpaperUri.isNullOrBlank()) {
+        sceneIdx = if (baseConfig.shader.theme != ShaderTheme.OFF) {
+            sceneItems.indexOfFirst { it.first == baseConfig.shader.theme }.coerceAtLeast(0)
+        } else {
+            sceneItems.indexOfFirst { it.first == ShaderTheme.OFF && it.second == baseConfig.wallpaperStyle }.let { if (it >= 0) it else 0 }
+        }
+        customBitmap = if (baseConfig.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE && baseConfig.shader.theme == ShaderTheme.OFF && !baseConfig.customWallpaperUri.isNullOrBlank()) {
             WallpaperDecoder.decodeSampled(this, baseConfig.customWallpaperUri!!, 1280, 720)
         } else {
             null
         }
-        val activeStyle = if (customBitmap != null) WallpaperStyle.CUSTOM_IMAGE else natureScenes[sceneIdx]
-        val tokens = ThemeEngine.resolve(
-            baseConfig.copy(wallpaperStyle = activeStyle, backgroundDimAlpha = 0.16f),
-            lowRamMode = lowRam
-        )
 
+        val tokens = ThemeEngine.resolve(baseConfig.copy(backgroundDimAlpha = 0.14f), lowRamMode = lowRam)
         val d = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * d).toInt()
 
         val root = FrameLayout(this)
         backdropView = LiquidGlassBackdropView(this).apply { applyTheme(tokens, customBitmap, lowRam) }
         root.addView(backdropView)
-        root.addView(AerialHorizonView(this, tokens, lowRam, showAuroraOverlay = customBitmap == null))
 
-        // Crisp bottom-left Apple TV editorial typography
-        val infoCol = LinearLayout(this).apply {
+        shaderView = ShaderBackdropView(this).apply {
+            onShaderUnavailable = {
+                backdropView.visibility = View.VISIBLE
+            }
+        }
+        root.addView(shaderView)
+
+        overlayView = AerialHorizonView(this, tokens, lowRam, showAuroraOverlay = false)
+        root.addView(overlayView)
+
+        infoCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -95,35 +138,47 @@ class ScreensaverActivity : AppCompatActivity() {
                 setMargins(dp(44), dp(24), dp(32), dp(36))
             }
         }
+        val clockMode = prefs.getClockFormatMode()
         infoCol.addView(TextClock(this).apply {
-            format12Hour = "h:mm"
-            format24Hour = "HH:mm"
+            format12Hour = if (clockMode == "24H") "HH:mm" else "h:mm"
+            format24Hour = if (clockMode == "12H") "h:mm" else "HH:mm"
             textSize = 78f
             typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
             setTextColor(Color.WHITE)
             setShadowLayer(4f, 0f, 2f, Color.argb(120, 0, 0, 0))
         })
         infoCol.addView(TextClock(this).apply {
-            format12Hour = "EEEE, MMMM d · a"
-            format24Hour = "EEEE, MMMM d"
+            format12Hour = if (clockMode == "24H") "EEEE, MMMM d" else "EEEE, MMMM d · a"
+            format24Hour = if (clockMode == "12H") "EEEE, MMMM d · a" else "EEEE, MMMM d"
             textSize = 20f
             typeface = Typeface.create(tokens.fontTypeface, Typeface.NORMAL)
             setTextColor(ColorUtils.blendARGB(Color.WHITE, tokens.accentColor, 0.25f))
             setShadowLayer(2f, 0f, 1f, Color.argb(120, 0, 0, 0))
         })
         val cachedWeather = prefs.getCachedWeatherSummary()
-        if (cachedWeather.isNotBlank()) {
+        if (prefs.showWeatherSection() && cachedWeather.isNotBlank()) {
             infoCol.addView(TextView(this).apply {
-                text = cachedWeather
+                val city = prefs.getWeatherCityLabel()
+                text = if (city.isNotBlank()) "$city · $cachedWeather" else cachedWeather
                 textSize = 15f
                 setTextColor(Color.argb(230, 240, 246, 255))
                 setPadding(0, dp(6), 0, 0)
+            })
+        }
+        val np = ShibmaNowPlayingService.readCurrentMedia(this)
+        if (np != null && np.title.isNotBlank()) {
+            infoCol.addView(TextView(this).apply {
+                text = "♪ ${np.title}${if (np.artist.isNotBlank()) " · ${np.artist}" else ""}"
+                textSize = 14f
+                setTextColor(Color.argb(215, 226, 232, 240))
+                setPadding(0, dp(4), 0, 0)
             })
         }
         root.addView(infoCol)
 
         val hintPill = LiquidGlassCardView(this).apply {
             setCornerRadiusDp(22f)
+            setInteractiveGlass(false)
             applyTheme(tokens, lowRam)
             setPadding(dp(18), dp(10), dp(18), dp(10))
             layoutParams = FrameLayout.LayoutParams(
@@ -135,8 +190,6 @@ class ScreensaverActivity : AppCompatActivity() {
             }
         }
         hintTextView = TextView(this).apply {
-            text = if (customBitmap != null) "Ambient Mode · Any key to exit"
-            else "${natureScenes[sceneIdx].displayName} · ◀ / ▶ Scene · OK/Back to exit"
             textSize = 12.5f
             setTextColor(Color.WHITE)
         }
@@ -144,28 +197,68 @@ class ScreensaverActivity : AppCompatActivity() {
         root.addView(hintPill)
 
         setContentView(root)
+        applyActiveScene()
+        shiftHandler.postDelayed(burnInShift, 60_000L)
     }
 
-    private fun cycleNatureScene(delta: Int) {
+    override fun onResume() {
+        super.onResume()
+        if (::shaderView.isInitialized) shaderView.onResume()
+    }
+
+    override fun onPause() {
+        shiftHandler.removeCallbacks(burnInShift)
+        if (::shaderView.isInitialized) shaderView.onPause()
+        super.onPause()
+    }
+
+    private fun applyActiveScene() {
+        if (customBitmap != null) {
+            shaderView.applyConfig(baseConfig.shader.copy(theme = ShaderTheme.OFF), shaderScale, shaderFps, 0xFF38BDF8.toInt(), 0xFFA855F7.toInt(), true, 0.16f, true)
+            backdropView.visibility = View.VISIBLE
+            hintTextView.text = "Ambient Mode · Any key to exit"
+            return
+        }
+        val (shader, nature) = sceneItems[sceneIdx]
+        val nextTokens = ThemeEngine.resolve(
+            baseConfig.copy(wallpaperStyle = nature, backgroundDimAlpha = 0.14f),
+            lowRamMode = lowRam
+        )
+        backdropView.applyTheme(nextTokens, null, lowRam)
+        if (shader != ShaderTheme.OFF) {
+            shaderView.applyConfig(
+                config = baseConfig.shader.copy(theme = shader),
+                tierDefaultScale = shaderScale,
+                tierDefaultFps = shaderFps,
+                primaryAccent = shader.primaryHex,
+                secondaryAccent = shader.secondaryHex,
+                isDark = true,
+                dimAlpha = 0.12f,
+                reduceMotion = false
+            )
+            backdropView.visibility = View.GONE
+            hintTextView.text = "Shader: ${shader.displayName} · ◀ / ▶ Switch · OK/Back to exit"
+        } else {
+            shaderView.applyConfig(baseConfig.shader.copy(theme = ShaderTheme.OFF), shaderScale, shaderFps, nextTokens.accentColor, nextTokens.secondaryAccentColor, true, 0.14f, true)
+            backdropView.visibility = View.VISIBLE
+            hintTextView.text = "Scene: ${nature.displayName} · ◀ / ▶ Switch · OK/Back to exit"
+        }
+    }
+
+    private fun cycleScene(delta: Int) {
         if (customBitmap != null) {
             TvTransitions.finishSmooth(this)
             return
         }
-        sceneIdx = (sceneIdx + delta + natureScenes.size) % natureScenes.size
-        val nextStyle = natureScenes[sceneIdx]
-        val nextTokens = ThemeEngine.resolve(
-            baseConfig.copy(wallpaperStyle = nextStyle, backgroundDimAlpha = 0.16f),
-            lowRamMode = lowRam
-        )
-        backdropView.applyTheme(nextTokens, null, lowRam)
-        hintTextView.text = "${nextStyle.displayName} · ◀ / ▶ Scene · OK/Back to exit"
+        sceneIdx = (sceneIdx + delta + sceneItems.size) % sceneItems.size
+        applyActiveScene()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_UP) {
             when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> cycleNatureScene(-1)
-                KeyEvent.KEYCODE_DPAD_RIGHT -> cycleNatureScene(+1)
+                KeyEvent.KEYCODE_DPAD_LEFT -> cycleScene(-1)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> cycleScene(+1)
                 else -> TvTransitions.finishSmooth(this)
             }
         }
@@ -199,7 +292,7 @@ private class AerialHorizonView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (!tokens.reduceMotion && tokens.animationSpeed > 0f) {
+        if (!tokens.reduceMotion && tokens.animationSpeed > 0f && showAuroraOverlay) {
             animator = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
                 duration = if (lowRam) 22000L else 15000L
                 repeatCount = ValueAnimator.INFINITE
@@ -220,6 +313,7 @@ private class AerialHorizonView(
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (!showAuroraOverlay) return
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
@@ -232,24 +326,22 @@ private class AerialHorizonView(
             canvas.drawCircle(sx, sy, starR[i] * resources.displayMetrics.density, starPaint)
         }
 
-        if (showAuroraOverlay) {
-            wavePath.reset()
-            wavePath.moveTo(0f, h)
-            val baseY = h * 0.52f
-            val amp = h * 0.055f
-            for (i in 0..16) {
-                val frac = i / 16f
-                wavePath.lineTo(frac * w, baseY + sin(frac * 1.8f * Math.PI.toFloat() + phase) * amp)
-            }
-            wavePath.lineTo(w, h)
-            wavePath.close()
-            wavePaint.shader = LinearGradient(
-                0f, baseY - amp, 0f, h,
-                ColorUtils.setAlphaComponent(tokens.accentColor, 34),
-                Color.TRANSPARENT,
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawPath(wavePath, wavePaint)
+        wavePath.reset()
+        wavePath.moveTo(0f, h)
+        val baseY = h * 0.52f
+        val amp = h * 0.055f
+        for (i in 0..16) {
+            val frac = i / 16f
+            wavePath.lineTo(frac * w, baseY + sin(frac * 1.8f * Math.PI.toFloat() + phase) * amp)
         }
+        wavePath.lineTo(w, h)
+        wavePath.close()
+        wavePaint.shader = LinearGradient(
+            0f, baseY - amp, 0f, h,
+            ColorUtils.setAlphaComponent(tokens.accentColor, 34),
+            Color.TRANSPARENT,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawPath(wavePath, wavePaint)
     }
 }

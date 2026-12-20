@@ -116,16 +116,19 @@ class DeviceCentreActivity : AppCompatActivity() {
         actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Phone Companion (QR Transfer)", "Send APKs, wallpapers & backups over Wi-Fi", TvIconKind.PHONE_QR, false, tokens, lowRam) {
             startActivity(Intent(this, PhoneCompanionActivity::class.java))
         })
-        actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Remote & Air Mouse Settings", "Prism cursor, HID devices & CARO UDP bridge", TvIconKind.REMOTE, false, tokens, lowRam) {
+        actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Remote & Air Mouse Settings", "Prism cursor, HID devices & Universal / CARO UDP bridge", TvIconKind.REMOTE, false, tokens, lowRam) {
             startActivity(Intent(this, InputSettingsActivity::class.java))
         })
         actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Run Network & DNS Test", "Measures DNS lookup reachability", TvIconKind.WIFI, false, tokens, lowRam) {
             runNetworkDiagnostics()
         })
-        actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Open Live TV", "Launch vendor TV package", TvIconKind.LIVE_TV, false, tokens, lowRam) {
-            val tv = AppDiscoveryRepository(this).findLiveTvIntent()
+        actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Open Live TV", "Uses preferred Live TV override or auto-discovers OEM TV", TvIconKind.LIVE_TV, false, tokens, lowRam) {
+            val tv = AppDiscoveryRepository(this).findLiveTvIntent(ShibmaPrefs(this).getPreferredLiveTvPackage())
             if (tv != null) startActivity(tv)
-            else Toast.makeText(this, "Use Stock Launcher if vendor Live TV is embedded", Toast.LENGTH_SHORT).show()
+            else Toast.makeText(this, "No Live TV app found — choose an override in Studio → Universal TV", Toast.LENGTH_SHORT).show()
+        })
+        actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Default Home App Guide (${telemetryManufacturer()})", StockLauncherGuard.getOemHomeGuidance(telemetryManufacturer()), TvIconKind.STOCK_HOME, false, tokens, lowRam) {
+            StockLauncherGuard.openSystemHomeChooser(this)
         })
         actionsCol.addView(TvGlassUi.makeActionRowCard(this, "Open Stock OEM Launcher", "Preserved intact — switch anytime", TvIconKind.STOCK_HOME, false, tokens, lowRam) {
             if (!StockLauncherGuard.launchOriginalLauncher(this)) {
@@ -162,14 +165,16 @@ class DeviceCentreActivity : AppCompatActivity() {
 
         val appVer = SelfUpdateChecker.getInstalledVersionName(this)
         val certFp = SelfUpdateChecker.installedSigningCertSha256(this)?.take(24) ?: "?"
+        val tvInputs = runCatching { AppDiscoveryRepository(this).discoverTvInputs() }.getOrDefault(emptyList())
 
         infoView.text = StringBuilder().apply {
             appendLine("Device: ${telemetry.manufacturer} ${telemetry.model} (board: ${telemetry.board})")
             appendLine("Android: ${telemetry.androidVersion} (API ${telemetry.sdkInt}) • ${telemetry.firmwareFingerprint}")
+            appendLine("Hardware Tier: ${snap.hardwareTier.displayName}")
             appendLine("CPU: ${telemetry.cpuCores} cores • ABIs: ${telemetry.cpuAbis}")
             appendLine("Display: ${telemetry.resolutionText} @ ${telemetry.refreshRateHz} Hz")
             appendLine("RAM: ${telemetry.availableRamMb} MB free / ${telemetry.totalRamMb} MB total (Heap ${snap.appHeapUsedMb}/${snap.appHeapMaxMb} MB)")
-            appendLine("Low RAM Protection: ${if (snap.lowRamRecommended) "Recommended / Active" else "Standard"}")
+            appendLine("TV / HDMI Inputs: ${tvInputs.size}${if (tvInputs.isNotEmpty()) " (${tvInputs.take(4).joinToString { it.label }})" else ""}")
             appendLine(String.format(Locale.US, "Internal Storage: %.2f GB free / %.2f GB total", telemetry.storageFreeGb, telemetry.storageTotalGb))
             appendLine("USB Volumes: $usbSummary")
             appendLine("Network: ${telemetry.networkSummary} • IP: ${telemetry.localIpAddress} • Up ${telemetry.uptimeMinutes}m")
@@ -180,6 +185,8 @@ class DeviceCentreActivity : AppCompatActivity() {
             if (netDiagNote != null) append("\nDiagnostics: $netDiagNote")
         }.toString()
     }
+
+    private fun telemetryManufacturer(): String = android.os.Build.MANUFACTURER.ifBlank { "TV" }
 
     private fun runNetworkDiagnostics() {
         Toast.makeText(this, "Testing DNS & reachability…", Toast.LENGTH_SHORT).show()

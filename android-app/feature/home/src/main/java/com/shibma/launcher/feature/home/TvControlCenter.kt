@@ -17,6 +17,7 @@ import android.widget.Toast
 import com.shibma.launcher.core.design.DrawerActionItem
 import com.shibma.launcher.core.design.GlassSideDrawerHost
 import com.shibma.launcher.core.design.LiquidGlassCardView
+import com.shibma.launcher.core.design.ShaderTheme
 import com.shibma.launcher.core.design.ThemeTokens
 import com.shibma.launcher.core.design.TvGlassUi
 import com.shibma.launcher.core.design.TvIconKind
@@ -48,6 +49,7 @@ object TvControlCenter {
         tokens: ThemeTokens,
         lowRam: Boolean,
         onLaunchLiveTv: () -> Unit,
+        onOpenInputsDrawer: (() -> Unit)? = null,
         onWithPin: (() -> Unit) -> Unit,
         onPreferencesChanged: () -> Unit
     ) {
@@ -116,21 +118,22 @@ object TvControlCenter {
                 return tile
             }
 
-            val liveTvTile = makeSquareTile("Live TV", "Vendor Channel", TvIconKind.LIVE_TV, highlight = true) {
+            val liveTvTile = makeSquareTile("Live TV", "TV & Channels", TvIconKind.LIVE_TV, highlight = true) {
                 close()
                 onLaunchLiveTv()
             }
             firstFocus = liveTvTile
 
-            val aerialTile = makeSquareTile("Aerial Mode", "Ambient Horizon", TvIconKind.SCREENSAVER) {
+            val inputsTile = makeSquareTile("Inputs", "HDMI / AV", TvIconKind.INPUTS) {
                 close()
-                TvTransitions.startActivitySmooth(activity, Intent(activity, ScreensaverActivity::class.java))
+                if (onOpenInputsDrawer != null) onOpenInputsDrawer()
+                else TvTransitions.startActivitySmooth(activity, Intent(activity, ScreensaverActivity::class.java))
             }
             val gridRow1 = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 addView(liveTvTile)
-                addView(aerialTile)
+                addView(inputsTile)
             }
             container.addView(gridRow1)
 
@@ -210,6 +213,94 @@ object TvControlCenter {
             audioCard.addView(audioCol)
             container.addView(audioCard)
 
+            val np = ShibmaNowPlayingService.readCurrentMedia(activity)
+            if (np != null && np.title.isNotBlank()) {
+                val npCard = LiquidGlassCardView(activity).apply {
+                    setCornerRadiusDp(18f)
+                    setInteractiveGlass(false)
+                    applyTheme(tokens, lowRam)
+                    setGlassBodyAlpha(if (tokens.isDark) 96 else 142)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(10)
+                    }
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                }
+                val npCol = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+                npCol.addView(TextView(activity).apply {
+                    text = "♪ Now Playing · ${np.title}"
+                    textSize = 13f
+                    typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
+                    setTextColor(tokens.primaryTextColor)
+                    maxLines = 1
+                })
+                if (np.artist.isNotBlank()) {
+                    npCol.addView(TextView(activity).apply {
+                        text = np.artist
+                        textSize = 11.5f
+                        setTextColor(tokens.secondaryTextColor)
+                        maxLines = 1
+                    })
+                }
+                val npRow = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(6), 0, 0)
+                }
+                npRow.addView(TvGlassUi.makeIconPill(activity, "Prev", TvIconKind.MOVE_LEFT, tokens, lowRam) {
+                    ShibmaNowPlayingService.skipPrevious(activity)
+                })
+                npRow.addView(TvGlassUi.makeIconPill(activity, if (np.isPlaying) "Pause" else "Play", TvIconKind.PLAY_PAUSE, tokens, lowRam, highlighted = true) {
+                    ShibmaNowPlayingService.togglePlayPause(activity)
+                })
+                npRow.addView(TvGlassUi.makeIconPill(activity, "Next", TvIconKind.NEXT, tokens, lowRam) {
+                    ShibmaNowPlayingService.skipNext(activity)
+                })
+                npCol.addView(npRow)
+                npCard.addView(npCol)
+                container.addView(npCard)
+            }
+
+            // Quick Profile Switcher & Live Shader Cycler
+            val profiles = prefs.getProfiles()
+            val activeProf = prefs.getActiveProfile()
+            val profRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
+                }
+            }
+            profiles.take(3).forEach { prof ->
+                profRow.addView(TvGlassUi.makeIconPill(activity, prof.name, TvIconKind.PROFILE, tokens, lowRam, highlighted = prof.id == activeProf.id) {
+                    prefs.setActiveProfileId(prof.id)
+                    Toast.makeText(activity, "Switched profile to ${prof.name}", Toast.LENGTH_SHORT).show()
+                    close()
+                    onPreferencesChanged()
+                })
+            }
+            container.addView(profRow)
+
+            // Quick live shader cycler right inside Control Center
+            val curShader = prefs.getThemeConfig().shader.theme
+            lateinit var shaderCard: LiquidGlassCardView
+            shaderCard = TvGlassUi.makeActionRowCard(
+                context = activity,
+                title = "Live Shader: ${curShader.displayName}",
+                subtitle = "Tap to cycle real-life GPU shader themes live",
+                iconKind = TvIconKind.SHADER,
+                selected = curShader != ShaderTheme.OFF,
+                tokens = tokens,
+                lowRam = lowRam
+            ) {
+                val cfg = prefs.getThemeConfig()
+                val all = ShaderTheme.entries
+                val next = all[(all.indexOf(cfg.shader.theme) + 1) % all.size]
+                prefs.saveThemeConfig(cfg.copy(shader = cfg.shader.copy(theme = next)))
+                shaderCard.findViewById<TextView>(android.R.id.text1)?.text = "Live Shader: ${next.displayName}"
+                shaderCard.setAlwaysHighlightGlass(next != ShaderTheme.OFF)
+                Toast.makeText(activity, "Shader: ${next.displayName}", Toast.LENGTH_SHORT).show()
+                onPreferencesChanged()
+            }
+            container.addView(shaderCard)
+
             // RAM Boost + Sleep Timer + Gliding Focus
             container.addView(
                 TvGlassUi.makeActionRowCard(
@@ -281,7 +372,11 @@ object TvControlCenter {
 
             // Launcher Sections
             val navItems = listOf(
-                DrawerActionItem("Shibma Theme Studio", "Themes, 12 Glass Optics sliders & wallpapers", TvIconKind.STUDIO) {
+                DrawerActionItem("Ambient Shader Mode", "Full-screen live shaders & editorial clock", TvIconKind.SCREENSAVER) {
+                    close()
+                    TvTransitions.startActivitySmooth(activity, Intent(activity, ScreensaverActivity::class.java))
+                },
+                DrawerActionItem("Shibma Theme Studio", "Themes, 8 Shaders, Optics, Overscan & Profiles", TvIconKind.STUDIO) {
                     close()
                     onWithPin { TvTransitions.startActivitySmooth(activity, Intent(activity, ThemeStudioActivity::class.java)) }
                 },
@@ -309,7 +404,7 @@ object TvControlCenter {
                     close()
                     TvTransitions.startActivitySmooth(activity, Intent(activity, PhoneCompanionActivity::class.java))
                 },
-                DrawerActionItem("Remote & Air Mouse", "Prism/Dot pointer, CARO bridge & sensitivity", TvIconKind.REMOTE) {
+                DrawerActionItem("Remote & Air Mouse", "Prism/Dot pointer, Universal / CARO UDP bridge", TvIconKind.REMOTE) {
                     close()
                     TvTransitions.startActivitySmooth(activity, Intent(activity, InputSettingsActivity::class.java))
                 },

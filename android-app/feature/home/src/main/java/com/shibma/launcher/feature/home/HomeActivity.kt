@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.KeyEvent
@@ -25,6 +26,7 @@ import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -35,6 +37,8 @@ import com.shibma.launcher.core.design.GlassSideDrawerHost
 import com.shibma.launcher.core.design.LiquidGlassBackdropView
 import com.shibma.launcher.core.design.LiquidGlassCardView
 import com.shibma.launcher.core.design.NavTabItem
+import com.shibma.launcher.core.design.ShaderBackdropView
+import com.shibma.launcher.core.design.ShaderTheme
 import com.shibma.launcher.core.design.ThemeEngine
 import com.shibma.launcher.core.design.ThemeTokens
 import com.shibma.launcher.core.design.TvFocusGlideOverlay
@@ -48,12 +52,15 @@ import com.shibma.launcher.core.design.WallpaperStyle
 import com.shibma.launcher.core.system.AppDiscoveryRepository
 import com.shibma.launcher.core.system.AppEntry
 import com.shibma.launcher.core.system.AppSortOrder
+import com.shibma.launcher.core.system.CrashRecoveryGuard
+import com.shibma.launcher.core.system.DayNightSchedule
 import com.shibma.launcher.core.system.HomeLayoutMode
 import com.shibma.launcher.core.system.LowRamMonitor
 import com.shibma.launcher.core.system.LowRamPolicy
 import com.shibma.launcher.core.system.ShibmaPrefs
 import com.shibma.launcher.core.system.StockLauncherGuard
 import com.shibma.launcher.core.system.WeatherRepository
+import java.util.Calendar
 import com.shibma.launcher.feature.devicentre.DeviceCentreActivity
 import com.shibma.launcher.feature.devicentre.FileManagerActivity
 import com.shibma.launcher.feature.devicentre.PhoneCompanionActivity
@@ -86,6 +93,12 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var contentLayer: FrameLayout
     private lateinit var headerScrimView: View
     private lateinit var backdropView: LiquidGlassBackdropView
+    private lateinit var shaderBackdropView: ShaderBackdropView
+    private lateinit var watchNextHeaderView: TextView
+    private lateinit var watchNextScroll: HorizontalScrollView
+    private lateinit var watchNextRow: LinearLayout
+    private var safeModeActive = false
+    private var healthyMarked = false
     private var bodyScrollListener: ViewTreeObserver.OnScrollChangedListener? = null
     private lateinit var drawerHost: GlassSideDrawerHost
     private lateinit var focusOverlay: TvFocusGlideOverlay
@@ -170,16 +183,35 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    private val voiceSearchLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val matches = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+        val spoken = matches?.firstOrNull()?.trim().orEmpty()
+        if (spoken.isNotBlank()) {
+            searchFilter = spoken
+            filterAndDisplayApps()
+            Toast.makeText(this, "Filtered: \"$spoken\"", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         prefs = ShibmaPrefs(this)
         appRepo = AppDiscoveryRepository(this)
+        safeModeActive = CrashRecoveryGuard.recordLaunchStart(this)
         loadResolvedThemeAndPolicy()
         buildUi()
         applyCurrentConfigurationToUi()
         reloadApps()
         LauncherUpdateFlow.checkAndPrompt(this, manual = false)
+
+        if (safeModeActive) {
+            Toast.makeText(this, "Safe Mode active after repeated restarts (shaders paused)", Toast.LENGTH_LONG).show()
+        } else if (!prefs.isFirstRunCompleted() && !prefs.hasAnySavedCustomization()) {
+            rootFrame.post { showFirstRunSetupWizard() }
+        } else if (!prefs.isFirstRunCompleted()) {
+            prefs.setFirstRunCompleted(true)
+        }
     }
 
     override fun onResume() {
@@ -187,12 +219,18 @@ class HomeActivity : AppCompatActivity() {
         loadResolvedThemeAndPolicy()
         applyCurrentConfigurationToUi()
         reloadApps()
+        if (::shaderBackdropView.isInitialized) shaderBackdropView.onResume()
         startOrStopCaroBridge()
         resetScreensaverTimer()
         scheduleSleepTimerTick()
     }
 
     override fun onPause() {
+        if (!healthyMarked) {
+            CrashRecoveryGuard.markHealthySession(this)
+            healthyMarked = true
+        }
+        if (::shaderBackdropView.isInitialized) shaderBackdropView.onPause()
         idleHandler.removeCallbacks(screensaverRunnable)
         idleHandler.removeCallbacks(sleepTimerRunnable)
         holdToGrabRunnable?.let { idleHandler.removeCallbacks(it) }
@@ -369,9 +407,29 @@ class HomeActivity : AppCompatActivity() {
 
     private fun loadResolvedThemeAndPolicy() {
         val snap = LowRamMonitor.readSnapshot(this)
-        val lowRam = prefs.resolveLowRamActive(snap.lowRamRecommended)
-        lowRamPolicy = LowRamMonitor.policyFor(lowRam)
-        val cfg = prefs.getThemeConfig()
+        val userLowRam = prefs.resolveLowRamActive(snap.lowRamRecommended)
+        val effectiveTier = if (safeModeActive || userLowRam) {
+            com.shibma.launcher.core.system.HardwareTier.LITE
+        } else {
+            snap.hardwareTier
+        }
+        lowRamPolicy = LowRamMonitor.policyForTier(effectiveTier)
+
+        var cfg = prefs.getThemeConfig()
+        if (prefs.isDayNightScheduleEnabled()) {
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val night = DayNightSchedule.isNightHour(hour, prefs.getDayStartHour(), prefs.getNightStartHour())
+            if (cfg.isDark != night) {
+                cfg = cfg.copy(isDark = night)
+            }
+        }
+        val activeProfile = prefs.getActiveProfile()
+        if (activeProfile.accentOverride != null && cfg.customAccentColor == null) {
+            cfg = cfg.copy(customAccentColor = activeProfile.accentOverride)
+        }
+        if (safeModeActive) {
+            cfg = cfg.copy(shader = cfg.shader.copy(theme = ShaderTheme.OFF), reduceMotion = true)
+        }
 
         decodedWallpaper = if (cfg.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE && !cfg.customWallpaperUri.isNullOrBlank()) {
             WallpaperDecoder.decodeSampled(this, cfg.customWallpaperUri!!, 1280, 720)
@@ -389,6 +447,12 @@ class HomeActivity : AppCompatActivity() {
         rootFrame = FrameLayout(this)
         backdropView = LiquidGlassBackdropView(this)
         rootFrame.addView(backdropView)
+        shaderBackdropView = ShaderBackdropView(this).apply {
+            onShaderUnavailable = {
+                backdropView.visibility = View.VISIBLE
+            }
+        }
+        rootFrame.addView(shaderBackdropView)
 
         contentLayer = FrameLayout(this).apply {
             clipChildren = false
@@ -632,6 +696,26 @@ class HomeActivity : AppCompatActivity() {
         }
         bodyCol.addView(recentRecycler)
 
+        watchNextHeaderView = TextView(this).apply {
+            text = "Continue Watching"
+            textSize = 15.5f
+            setPadding(dp(4), dp(2), 0, dp(4))
+            visibility = View.GONE
+        }
+        bodyCol.addView(watchNextHeaderView)
+        watchNextScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipChildren = false
+            clipToPadding = false
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            }
+        }
+        watchNextRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        watchNextScroll.addView(watchNextRow)
+        bodyCol.addView(watchNextScroll)
+
         gridHeaderView = TextView(this).apply {
             text = "All Applications"
             textSize = 15.5f
@@ -736,27 +820,66 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun applyCurrentConfigurationToUi() {
+        val overscanPx = (prefs.getOverscanMarginDp() * resources.displayMetrics.density).toInt()
+        (contentLayer.layoutParams as? FrameLayout.LayoutParams)?.apply {
+            setMargins(overscanPx, overscanPx, overscanPx, overscanPx)
+            contentLayer.layoutParams = this
+        }
+
         backdropView.applyTheme(tokens, wallpaper = decodedWallpaper, lowRamMode = lowRamPolicy.enabled)
+        val useLiveShader = tokens.shader.theme != ShaderTheme.OFF && !tokens.reduceMotion && !safeModeActive
+        shaderBackdropView.applyConfig(
+            config = tokens.shader,
+            tierDefaultScale = lowRamPolicy.shaderScale,
+            tierDefaultFps = lowRamPolicy.shaderFpsCap,
+            primaryAccent = tokens.accentColor,
+            secondaryAccent = tokens.secondaryAccentColor,
+            isDark = tokens.isDark,
+            dimAlpha = tokens.backgroundDimAlpha,
+            reduceMotion = tokens.reduceMotion || safeModeActive
+        )
+        backdropView.visibility = if (useLiveShader) View.GONE else View.VISIBLE
+
         focusOverlay.applyTheme(tokens, enableGlide = prefs.isFocusGlideEnabled())
         navCapsule.post { navCapsule.refreshFrosted() }
 
         val boldFont = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
         brandBadgeView.typeface = boldFont
         brandBadgeView.setTextColor(tokens.primaryTextColor)
+        val activeProf = prefs.getActiveProfile()
+        val profSuffix = if (activeProf.id != com.shibma.launcher.core.system.LauncherProfile.DEFAULT_ID) " · ${activeProf.name}" else ""
+        brandBadgeView.text = if (prefs.isGreetingEnabled()) {
+            val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val greet = when {
+                h < 12 -> "Good Morning"
+                h < 17 -> "Good Afternoon"
+                else -> "Good Evening"
+            }
+            val name = prefs.getGreetingName()
+            if (name.isNotBlank()) "$greet, $name$profSuffix" else "$greet$profSuffix"
+        } else {
+            "Shibma TV$profSuffix"
+        }
 
+        val clockMode = prefs.getClockFormatMode()
+        clockView.format12Hour = if (clockMode == "24H") "HH:mm" else "h:mm a"
+        clockView.format24Hour = if (clockMode == "12H") "h:mm a" else "HH:mm"
         clockView.visibility = if (prefs.showClockSection()) View.VISIBLE else View.GONE
         clockView.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         clockView.setTextColor(tokens.primaryTextColor)
 
         weatherInlineView.setTextColor(tokens.accentColor)
-        if (prefs.showWeatherSection()) {
+        val weatherCoords = prefs.getWeatherCity()
+        if (prefs.showWeatherSection() && weatherCoords.isNotBlank()) {
             weatherInlineView.visibility = View.VISIBLE
-            weatherInlineView.text = prefs.getCachedWeatherSummary().ifBlank { "Weather loading…" }
+            val cityPrefix = prefs.getWeatherCityLabel().let { if (it.isNotBlank()) "$it · " else "" }
+            val cached = prefs.getCachedWeatherSummary()
+            weatherInlineView.text = if (cached.isNotBlank()) "$cityPrefix$cached" else "${cityPrefix}Weather…"
             if (!lowRamPolicy.enabled) {
-                WeatherRepository.fetchWeatherAsync(prefs.getWeatherCity()) { summary ->
+                WeatherRepository.fetchWeatherAsync(weatherCoords, prefs.isWeatherFahrenheit()) { summary ->
                     if (!summary.isNullOrBlank()) {
                         prefs.setCachedWeatherSummary(summary)
-                        runOnUiThread { weatherInlineView.text = summary }
+                        runOnUiThread { weatherInlineView.text = "$cityPrefix$summary" }
                     }
                 }
             }
@@ -773,9 +896,14 @@ class HomeActivity : AppCompatActivity() {
         dockHeaderView.setTextColor(tokens.primaryTextColor)
         recentHeaderView.typeface = boldFont
         recentHeaderView.setTextColor(tokens.primaryTextColor)
+        if (::watchNextHeaderView.isInitialized) {
+            watchNextHeaderView.typeface = boldFont
+            watchNextHeaderView.setTextColor(tokens.primaryTextColor)
+        }
         gridHeaderView.typeface = boldFont
         gridHeaderView.setTextColor(tokens.primaryTextColor)
 
+        refreshWatchNextRow()
         rebuildNavigationAndActions()
 
         val cols = prefs.getGridColumns()
@@ -838,9 +966,17 @@ class HomeActivity : AppCompatActivity() {
             }
         }
 
-        // Preserve TextClock + Search + Control Center
+        // Preserve TextClock + Voice + Inputs + Search + Control Center
         rightUtilsRow.removeAllViews()
         rightUtilsRow.addView(clockView)
+        if (prefs.isVoiceSearchEnabled()) {
+            rightUtilsRow.addView(TvGlassUi.makeIconPill(this, "", TvIconKind.MIC, tokens, lowRamPolicy.enabled) {
+                launchVoiceSearch()
+            })
+        }
+        rightUtilsRow.addView(TvGlassUi.makeIconPill(this, "", TvIconKind.INPUTS, tokens, lowRamPolicy.enabled) {
+            showInputsDrawer()
+        })
         rightUtilsRow.addView(TvGlassUi.makeIconPill(this, "", TvIconKind.SEARCH, tokens, lowRamPolicy.enabled) {
             showSearchOverlay()
         })
@@ -918,6 +1054,14 @@ class HomeActivity : AppCompatActivity() {
         val pkgChanged = focusedHeroApp?.packageName != entry.packageName
         focusedHeroApp = entry
         backdropView.setReactiveFocusAccent(brandColor, lowRamPolicy.enabled)
+        val focused = currentFocus
+        if (focused != null && rootFrame.width > 0 && rootFrame.height > 0 && ::shaderBackdropView.isInitialized) {
+            val loc = IntArray(2)
+            focused.getLocationInWindow(loc)
+            val cx = (loc[0] + focused.width * 0.5f) / rootFrame.width.toFloat()
+            val cy = (loc[1] + focused.height * 0.5f) / rootFrame.height.toFloat()
+            shaderBackdropView.setFocusLight(cx, cy, brandColor)
+        }
 
         val isPinned = entry.packageName in prefs.getPinnedPackages()
         val typeTag = if (isPinned) "★ Top Shelf" else if (entry.isTvLeanback) "Android TV" else "App"
@@ -1024,13 +1168,19 @@ class HomeActivity : AppCompatActivity() {
             .mapNotNull { pkg -> allDiscoveredApps.firstOrNull { it.packageName == pkg } }
         recentAdapter?.submitList(recentList)
 
+        val activeProfile = prefs.getActiveProfile()
+        val scopedApps = if (activeProfile.isKidsMode && activeProfile.restrictToPinnedInKids && dockList.isNotEmpty()) {
+            dockList
+        } else {
+            allDiscoveredApps
+        }
         val catFiltered = when (selectedCategoryFilter) {
-            "ALL" -> allDiscoveredApps
+            "ALL" -> scopedApps
             "TOP SHELF" -> dockList
-            "RECENT" -> recentOrder.mapNotNull { pkg -> allDiscoveredApps.firstOrNull { it.packageName == pkg } }
+            "RECENT" -> recentOrder.mapNotNull { pkg -> scopedApps.firstOrNull { it.packageName == pkg } }
             else -> {
                 val pkgs = customCats[selectedCategoryFilter].orEmpty()
-                allDiscoveredApps.filter { it.packageName in pkgs }
+                scopedApps.filter { it.packageName in pkgs }
             }
         }
 
@@ -1087,6 +1237,7 @@ class HomeActivity : AppCompatActivity() {
             tokens = tokens,
             lowRam = lowRamPolicy.enabled,
             onLaunchLiveTv = { launchLiveTv() },
+            onOpenInputsDrawer = { showInputsDrawer() },
             onWithPin = { action -> launchWithPinIfNeeded(action) },
             onPreferencesChanged = {
                 loadResolvedThemeAndPolicy()
@@ -1115,7 +1266,7 @@ class HomeActivity : AppCompatActivity() {
                 DrawerActionItem("Phone Companion (QR)", "Transfer APKs & wallpapers from your phone", TvIconKind.PHONE_QR) {
                     TvTransitions.startActivitySmooth(this, Intent(this, PhoneCompanionActivity::class.java))
                 },
-                DrawerActionItem("Remote & Air Mouse", "Prism/Dot cursor & CARO UDP remote bridge", TvIconKind.REMOTE) {
+                DrawerActionItem("Remote & Air Mouse", "Prism/Dot cursor & Universal / CARO UDP bridge", TvIconKind.REMOTE) {
                     TvTransitions.startActivitySmooth(this, Intent(this, InputSettingsActivity::class.java))
                 },
                 DrawerActionItem("Aerial Ambient Mode", "Start Apple TV-style horizon screensaver", TvIconKind.SCREENSAVER) {
@@ -1478,13 +1629,129 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun launchLiveTv() {
-        val intent = appRepo.findLiveTvIntent()
+        val intent = appRepo.findLiveTvIntent(prefs.getPreferredLiveTvPackage())
         if (intent != null) {
             runCatching { startActivity(intent) }.onFailure {
                 Toast.makeText(this, "Unable to open Live TV activity", Toast.LENGTH_SHORT).show()
             }
         } else {
-            Toast.makeText(this, "No vendor Live TV package found; use Stock Launcher from Controls", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "No Live TV app found — choose an override in Studio → Universal TV", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun showInputsDrawer() {
+        val inputs = appRepo.discoverTvInputs()
+        val items = ArrayList<DrawerActionItem>()
+        val liveIntent = appRepo.findLiveTvIntent(prefs.getPreferredLiveTvPackage())
+        if (liveIntent != null) {
+            items.add(DrawerActionItem("Live TV", "Default tuner / Live TV app", TvIconKind.LIVE_TV, selected = true) {
+                runCatching { startActivity(liveIntent) }
+            })
+        }
+        inputs.forEach { inp ->
+            items.add(DrawerActionItem("${inp.label} (${inp.typeLabel})", inp.id, TvIconKind.INPUTS) {
+                runCatching { startActivity(inp.launchIntent) }
+                    .onFailure { Toast.makeText(this, "Could not switch to ${inp.label}", Toast.LENGTH_SHORT).show() }
+            })
+        }
+        if (items.isEmpty()) {
+            items.add(DrawerActionItem("Open Stock OEM Launcher", "Use vendor launcher if HDMI inputs are built in", TvIconKind.STOCK_HOME) {
+                StockLauncherGuard.launchOriginalLauncher(this)
+            })
+            items.add(DrawerActionItem("Choose Live TV Override in Studio", "Pick any installed TV / IPTV app", TvIconKind.STUDIO) {
+                TvTransitions.startActivitySmooth(this, Intent(this, ThemeStudioActivity::class.java))
+            })
+        }
+        drawerHost.showDrawer("TV Inputs & Live TV", "Auto-detected HDMI, AV & Tuner sources", tokens, lowRamPolicy.enabled, items)
+    }
+
+    private fun launchVoiceSearch() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Say an app name to find…")
+        }
+        runCatching { voiceSearchLauncher.launch(intent) }
+            .onFailure {
+                Toast.makeText(this, "No voice recognizer installed — opening text search", Toast.LENGTH_SHORT).show()
+                showSearchOverlay()
+            }
+    }
+
+    private fun refreshWatchNextRow() {
+        if (!::watchNextRow.isInitialized || !::watchNextScroll.isInitialized) return
+        if (!prefs.isWatchNextEnabled() || selectedNavSection == "APPS") {
+            watchNextHeaderView.visibility = View.GONE
+            watchNextScroll.visibility = View.GONE
+            return
+        }
+        val items = WatchNextRepository.loadWatchNext(this, maxItems = 8)
+        watchNextRow.removeAllViews()
+        if (items.isEmpty()) {
+            watchNextHeaderView.visibility = View.GONE
+            watchNextScroll.visibility = View.GONE
+            return
+        }
+        items.forEach { entry ->
+            watchNextRow.addView(
+                TvGlassUi.makeIconPill(this, entry.title.take(26), TvIconKind.LIVE_TV, tokens, lowRamPolicy.enabled) {
+                    if (!WatchNextRepository.launchEntry(this, entry)) {
+                        Toast.makeText(this, "Cannot resume ${entry.title}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+        }
+        watchNextHeaderView.visibility = View.VISIBLE
+        watchNextScroll.visibility = View.VISIBLE
+    }
+
+    private fun showFirstRunSetupWizard() {
+        val snap = LowRamMonitor.readSnapshot(this)
+        val tierName = snap.hardwareTier.displayName
+        val d = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * d).toInt()
+        drawerHost.showCustomSheet(widthDp = 460, tokens = tokens, lowRam = lowRamPolicy.enabled) { col, close ->
+            col.addView(TextView(this).apply {
+                text = "Welcome to Shibma Launcher 2.0"
+                textSize = 21f
+                typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
+                setTextColor(tokens.primaryTextColor)
+            })
+            col.addView(TextView(this).apply {
+                text = "Universal Android TV setup · Detected: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\nHardware Tier: $tierName (${snap.totalRamMb} MB RAM)"
+                textSize = 12f
+                setTextColor(tokens.secondaryTextColor)
+                setPadding(0, dp(4), 0, dp(12))
+            })
+            col.addView(TextView(this).apply {
+                text = StockLauncherGuard.getOemHomeGuidance(android.os.Build.MANUFACTURER)
+                textSize = 11.5f
+                setTextColor(tokens.secondaryTextColor)
+                setPadding(0, 0, 0, dp(12))
+            })
+            var firstFocus: View? = null
+            val shaderChoices = listOf(
+                ShaderTheme.OFF to "Alpine Peaks (Fast Static Default)",
+                ShaderTheme.AURORA_BOREALIS to "Aurora Borealis (Live GPU Shader)",
+                ShaderTheme.LIQUID_CAUSTICS to "Liquid Caustics (Live GPU Shader)",
+                ShaderTheme.RAIN_GLASS to "Rain on Glass (Live GPU Shader)"
+            )
+            shaderChoices.forEach { (st, lbl) ->
+                val row = TvGlassUi.makeActionRowCard(this, lbl, st.subtitle, if (st == ShaderTheme.OFF) TvIconKind.DISPLAY else TvIconKind.SHADER, tokens.shader.theme == st, tokens, lowRamPolicy.enabled) {
+                    val cfg = prefs.getThemeConfig()
+                    prefs.saveThemeConfig(cfg.copy(shader = cfg.shader.copy(theme = st)))
+                    prefs.setFirstRunCompleted(true)
+                    close()
+                    loadResolvedThemeAndPolicy()
+                    applyCurrentConfigurationToUi()
+                }
+                if (firstFocus == null) firstFocus = row
+                col.addView(row)
+            }
+            col.addView(TvGlassUi.makeActionRowCard(this, "Skip & Start Using Shibma", "You can customize shaders, overscan, weather & Live TV anytime in Studio", TvIconKind.CHECK, false, tokens, lowRamPolicy.enabled) {
+                prefs.setFirstRunCompleted(true)
+                close()
+            })
+            firstFocus
         }
     }
 

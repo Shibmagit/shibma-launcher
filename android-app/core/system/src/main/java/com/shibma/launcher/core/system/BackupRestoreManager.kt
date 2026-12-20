@@ -9,7 +9,7 @@ import org.json.JSONObject
  */
 object BackupRestoreManager {
 
-    private const val SCHEMA_VERSION = 1
+    private const val SCHEMA_VERSION = 2
 
     fun exportBackupJson(prefs: ShibmaPrefs): String {
         val root = JSONObject()
@@ -28,6 +28,22 @@ object BackupRestoreManager {
         root.put("heroShowcaseEnabled", prefs.isHeroShowcaseEnabled())
         root.put("focusGlideEnabled", prefs.isFocusGlideEnabled())
         root.put("screensaverDelayMin", prefs.getScreensaverDelayMinutes())
+        root.put("overscanMarginDp", prefs.getOverscanMarginDp())
+        root.put("preferredLiveTvPackage", prefs.getPreferredLiveTvPackage())
+        root.put("dayNightScheduleEnabled", prefs.isDayNightScheduleEnabled())
+        root.put("dayStartHour", prefs.getDayStartHour())
+        root.put("nightStartHour", prefs.getNightStartHour())
+        root.put("clockFormatMode", prefs.getClockFormatMode())
+        root.put("greetingEnabled", prefs.isGreetingEnabled())
+        root.put("greetingName", prefs.getGreetingName())
+        root.put("weatherCity", prefs.getWeatherCity())
+        root.put("weatherCityLabel", prefs.getWeatherCityLabel())
+        root.put("weatherFahrenheit", prefs.isWeatherFahrenheit())
+        root.put("watchNextEnabled", prefs.isWatchNextEnabled())
+        root.put("nowPlayingEnabled", prefs.isNowPlayingEnabled())
+        root.put("voiceSearchEnabled", prefs.isVoiceSearchEnabled())
+        root.put("profiles", JSONArray(LauncherProfile.serializeList(prefs.getProfiles())))
+        root.put("activeProfileId", prefs.getActiveProfileId())
         root.put("airMouseEnabled", prefs.isAirMouseEnabled())
         root.put("pointerStyle", prefs.getPointerStyle())
         root.put("pointerSizeDp", prefs.getPointerSizeDp().toDouble())
@@ -69,6 +85,24 @@ object BackupRestoreManager {
         if (root.has("heroShowcaseEnabled")) prefs.setHeroShowcaseEnabled(root.getBoolean("heroShowcaseEnabled"))
         if (root.has("focusGlideEnabled")) prefs.setFocusGlideEnabled(root.getBoolean("focusGlideEnabled"))
         if (root.has("screensaverDelayMin")) prefs.setScreensaverDelayMinutes(root.getInt("screensaverDelayMin"))
+        if (root.has("overscanMarginDp")) prefs.setOverscanMarginDp(root.getInt("overscanMarginDp"))
+        if (root.has("preferredLiveTvPackage")) prefs.setPreferredLiveTvPackage(root.optString("preferredLiveTvPackage", ""))
+        if (root.has("dayNightScheduleEnabled")) prefs.setDayNightScheduleEnabled(root.getBoolean("dayNightScheduleEnabled"))
+        if (root.has("dayStartHour")) prefs.setDayStartHour(root.getInt("dayStartHour"))
+        if (root.has("nightStartHour")) prefs.setNightStartHour(root.getInt("nightStartHour"))
+        if (root.has("clockFormatMode")) prefs.setClockFormatMode(root.optString("clockFormatMode", "AUTO"))
+        if (root.has("greetingEnabled")) prefs.setGreetingEnabled(root.getBoolean("greetingEnabled"))
+        if (root.has("greetingName")) prefs.setGreetingName(root.optString("greetingName", ""))
+        if (root.has("weatherCity")) prefs.setWeatherCoords(root.optString("weatherCity", ""))
+        if (root.has("weatherCityLabel")) prefs.setWeatherCityLabel(root.optString("weatherCityLabel", ""))
+        if (root.has("weatherFahrenheit")) prefs.setWeatherFahrenheit(root.getBoolean("weatherFahrenheit"))
+        if (root.has("watchNextEnabled")) prefs.setWatchNextEnabled(root.getBoolean("watchNextEnabled"))
+        if (root.has("nowPlayingEnabled")) prefs.setNowPlayingEnabled(root.getBoolean("nowPlayingEnabled"))
+        if (root.has("voiceSearchEnabled")) prefs.setVoiceSearchEnabled(root.getBoolean("voiceSearchEnabled"))
+        root.optJSONArray("profiles")?.let { arr ->
+            prefs.saveProfiles(LauncherProfile.parseList(arr.toString()))
+        }
+        if (root.has("activeProfileId")) prefs.setActiveProfileId(root.optString("activeProfileId", LauncherProfile.DEFAULT_ID))
         if (root.has("airMouseEnabled")) prefs.setAirMouseEnabled(root.getBoolean("airMouseEnabled"))
         if (root.has("pointerStyle")) prefs.setPointerStyle(root.getString("pointerStyle"))
         if (root.has("pointerSizeDp")) prefs.setPointerSizeDp(root.getDouble("pointerSizeDp").toFloat())

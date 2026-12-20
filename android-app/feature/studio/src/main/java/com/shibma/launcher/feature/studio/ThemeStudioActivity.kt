@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -24,6 +25,11 @@ import com.shibma.launcher.core.design.GlassSideDrawerHost
 import com.shibma.launcher.core.design.IconShapePreset
 import com.shibma.launcher.core.design.LiquidGlassBackdropView
 import com.shibma.launcher.core.design.LiquidGlassCardView
+import com.shibma.launcher.core.design.ShaderBackdropView
+import com.shibma.launcher.core.design.ShaderColorHarmony
+import com.shibma.launcher.core.design.ShaderConfig
+import com.shibma.launcher.core.design.ShaderQuality
+import com.shibma.launcher.core.design.ShaderTheme
 import com.shibma.launcher.core.design.ThemeConfig
 import com.shibma.launcher.core.design.ThemeEngine
 import com.shibma.launcher.core.design.ThemePreset
@@ -36,12 +42,14 @@ import com.shibma.launcher.core.design.TvTransitions
 import com.shibma.launcher.core.design.TvVectorDrawable
 import com.shibma.launcher.core.design.WallpaperDecoder
 import com.shibma.launcher.core.design.WallpaperStyle
+import com.shibma.launcher.core.system.AppDiscoveryRepository
 import com.shibma.launcher.core.system.BackupRestoreManager
 import com.shibma.launcher.core.system.HomeLayoutMode
 import com.shibma.launcher.core.system.IconSizeMode
 import com.shibma.launcher.core.system.LowRamMonitor
 import com.shibma.launcher.core.system.LowRamPreference
 import com.shibma.launcher.core.system.ShibmaPrefs
+import com.shibma.launcher.core.system.WeatherRepository
 import com.shibma.launcher.feature.remote.InputSettingsActivity
 
 /**
@@ -54,8 +62,10 @@ class ThemeStudioActivity : AppCompatActivity() {
 
     private enum class StudioSection(val title: String, val icon: TvIconKind) {
         APPEARANCE("Appearance", TvIconKind.STUDIO),
+        SHADERS("Live Shaders", TvIconKind.SHADER),
         LIQUID_GLASS("Liquid Glass", TvIconKind.DISPLAY),
         HOME_SCREEN("Home Screen", TvIconKind.APPS_GRID),
+        UNIVERSAL_TV("Universal TV", TvIconKind.INPUTS),
         NAVIGATION("Navigation & Remote", TvIconKind.REMOTE),
         PERFORMANCE("Performance & Backup", TvIconKind.DEVICE)
     }
@@ -70,6 +80,7 @@ class ThemeStudioActivity : AppCompatActivity() {
     private lateinit var rootFrame: FrameLayout
     private lateinit var splitContent: LinearLayout
     private lateinit var backdrop: LiquidGlassBackdropView
+    private lateinit var shaderBackdrop: ShaderBackdropView
     private lateinit var leftNavCol: LinearLayout
     private lateinit var previewCard: LiquidGlassCardView
     private lateinit var previewIcon: ImageView
@@ -138,6 +149,12 @@ class ThemeStudioActivity : AppCompatActivity() {
         rootFrame = FrameLayout(this)
         backdrop = LiquidGlassBackdropView(this)
         rootFrame.addView(backdrop)
+        shaderBackdrop = ShaderBackdropView(this).apply {
+            onShaderUnavailable = {
+                backdrop.visibility = View.VISIBLE
+            }
+        }
+        rootFrame.addView(shaderBackdrop)
 
         splitContent = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -231,6 +248,16 @@ class ThemeStudioActivity : AppCompatActivity() {
         leftNavCol.post { leftNavCol.getChildAt(0)?.requestFocus() }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::shaderBackdrop.isInitialized) shaderBackdrop.onResume()
+    }
+
+    override fun onPause() {
+        if (::shaderBackdrop.isInitialized) shaderBackdrop.onPause()
+        super.onPause()
+    }
+
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
         if (ev.actionMasked == android.view.MotionEvent.ACTION_HOVER_MOVE || ev.actionMasked == android.view.MotionEvent.ACTION_HOVER_ENTER) {
             val targetRoot = (drawerHost.getActiveOverlay() as? ViewGroup) ?: rootFrame
@@ -278,6 +305,20 @@ class ThemeStudioActivity : AppCompatActivity() {
         tokens = ThemeEngine.resolve(themeConfig, wallpaperDominantColor = wallpaperDominantColor, lowRamMode = lowRam)
 
         backdrop.applyTheme(tokens, wallpaper = decodedWp, lowRamMode = lowRam)
+        val policy = LowRamMonitor.policyForTier(snap.hardwareTier)
+        if (::shaderBackdrop.isInitialized) {
+            shaderBackdrop.applyConfig(
+                config = themeConfig.shader,
+                tierDefaultScale = policy.shaderScale,
+                tierDefaultFps = policy.shaderFpsCap,
+                primaryAccent = tokens.accentColor,
+                secondaryAccent = tokens.secondaryAccentColor,
+                isDark = tokens.isDark,
+                dimAlpha = tokens.backgroundDimAlpha,
+                reduceMotion = themeConfig.reduceMotion
+            )
+            backdrop.visibility = if (themeConfig.shader.theme != ShaderTheme.OFF && !themeConfig.reduceMotion) View.GONE else View.VISIBLE
+        }
         if (::focusOverlay.isInitialized) {
             focusOverlay.applyTheme(tokens, enableGlide = prefs.isFocusGlideEnabled())
         }
@@ -334,8 +375,10 @@ class ThemeStudioActivity : AppCompatActivity() {
         sectionContainer.removeAllViews()
         when (activeSection) {
             StudioSection.APPEARANCE -> buildAppearanceSection()
+            StudioSection.SHADERS -> buildShadersSection()
             StudioSection.LIQUID_GLASS -> buildLiquidGlassSection()
             StudioSection.HOME_SCREEN -> buildHomeScreenSection()
+            StudioSection.UNIVERSAL_TV -> buildUniversalTvSection()
             StudioSection.NAVIGATION -> buildNavigationSection()
             StudioSection.PERFORMANCE -> buildPerformanceBackupSection()
         }
@@ -523,6 +566,291 @@ class ThemeStudioActivity : AppCompatActivity() {
                 Toast.makeText(this, "Appearance reset to defaults", Toast.LENGTH_SHORT).show()
             }
         )
+    }
+
+    private fun buildShadersSection() {
+        addHeading("Real-Life GPU Shader Themes (OpenGL ES 2.0 · API 24+)")
+        val sc = themeConfig.shader
+        ShaderTheme.entries.forEach { st ->
+            sectionContainer.addView(
+                TvGlassUi.makeActionRowCard(
+                    context = this,
+                    title = st.displayName,
+                    subtitle = st.subtitle,
+                    iconKind = if (st == ShaderTheme.OFF) TvIconKind.DISPLAY else TvIconKind.SHADER,
+                    selected = sc.theme == st,
+                    tokens = tokens,
+                    lowRam = lowRam
+                ) {
+                    updateThemeConfig { it.copy(shader = it.shader.copy(theme = st)) }
+                    rebuildActiveSection()
+                }
+            )
+        }
+
+        addHeading("Render Quality (Adaptive Scaling)")
+        val qualRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        ShaderQuality.entries.forEach { q ->
+            qualRow.addView(TvGlassUi.makeIconPill(this, q.displayName, null, tokens, lowRam, highlighted = sc.quality == q) {
+                updateThemeConfig { it.copy(shader = it.shader.copy(quality = q)) }
+                rebuildActiveSection()
+            })
+        }
+        sectionContainer.addView(qualRow)
+
+        addHeading("Color Harmony")
+        val harmRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        ShaderColorHarmony.entries.forEach { h ->
+            harmRow.addView(TvGlassUi.makeIconPill(this, h.displayName, null, tokens, lowRam, highlighted = sc.colorHarmony == h) {
+                updateThemeConfig { it.copy(shader = it.shader.copy(colorHarmony = h)) }
+                rebuildActiveSection()
+            })
+        }
+        sectionContainer.addView(harmRow)
+
+        addHeading("Frame Rate Cap")
+        val fpsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(0 to "Auto", 15 to "15 fps", 24 to "24 fps", 30 to "30 fps", 60 to "60 fps").forEach { (fps, lbl) ->
+            fpsRow.addView(TvGlassUi.makeIconPill(this, lbl, null, tokens, lowRam, highlighted = sc.fpsCapOverride == fps) {
+                updateThemeConfig { it.copy(shader = it.shader.copy(fpsCapOverride = fps)) }
+                rebuildActiveSection()
+            })
+        }
+        sectionContainer.addView(fpsRow)
+
+        sectionContainer.addView(
+            TvGlassUi.makeSliderRow(this, "Shader Motion Speed", 10, 250, (sc.speed * 100).toInt(), 15, "%", tokens, lowRam) { v ->
+                updateThemeConfig { it.copy(shader = it.shader.copy(speed = v / 100f)) }
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeSliderRow(this, "Shader Brightness / Intensity", 20, 150, (sc.intensity * 100).toInt(), 10, "%", tokens, lowRam) { v ->
+                updateThemeConfig { it.copy(shader = it.shader.copy(intensity = v / 100f)) }
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeToggleRow(this, "Interactive Focus Light Pool", "Moves a warm specular glow inside the shader as you browse apps", sc.interactiveFocusLight, tokens, lowRam, TvIconKind.STAR) { v ->
+                updateThemeConfig { it.copy(shader = it.shader.copy(interactiveFocusLight = v)) }
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeToggleRow(this, "Pause Shaders Behind Drawers", "Saves GPU power while Control Center or menus are open", sc.pauseBehindDrawers, tokens, lowRam, TvIconKind.BOOST) { v ->
+                updateThemeConfig { it.copy(shader = it.shader.copy(pauseBehindDrawers = v)) }
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(
+                context = this,
+                title = "Reset Shader Settings",
+                subtitle = "Turns shader off and restores default quality, speed & intensity",
+                iconKind = TvIconKind.UPDATE,
+                selected = false,
+                tokens = tokens.copy(accentColor = 0xFFF43F5E.toInt()),
+                lowRam = lowRam
+            ) {
+                prefs.resetShaderSettings()
+                themeConfig = prefs.getThemeConfig()
+                applyThemeLive()
+                rebuildAll()
+                Toast.makeText(this, "Shader settings reset", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    private fun buildUniversalTvSection() {
+        addHeading("TV Screen Fit / Overscan Calibration")
+        sectionContainer.addView(
+            TvGlassUi.makeSliderRow(this, "Safe-Area Edge Margin (Overscan)", 0, 48, prefs.getOverscanMarginDp(), 4, " dp", tokens, lowRam) { v ->
+                prefs.setOverscanMarginDp(v)
+            }
+        )
+
+        addHeading("Live TV & HDMI Input Override")
+        val curLivePkg = prefs.getPreferredLiveTvPackage()
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(
+                context = this,
+                title = "Preferred Live TV App: ${curLivePkg.ifBlank { "Auto-Detect (Any TV)" }}",
+                subtitle = "Override which TV / IPTV / Live Channels app opens from Live TV tab",
+                iconKind = TvIconKind.LIVE_TV,
+                selected = curLivePkg.isNotBlank(),
+                tokens = tokens,
+                lowRam = lowRam
+            ) {
+                showLiveTvOverridePicker()
+            }
+        )
+
+        addHeading("Weather City Search (Global · Keyless)")
+        val cityLabel = prefs.getWeatherCityLabel().ifBlank { "Not configured" }
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(
+                context = this,
+                title = "Weather City: $cityLabel",
+                subtitle = "Search any city worldwide (Open-Meteo)",
+                iconKind = TvIconKind.DISPLAY,
+                selected = prefs.getWeatherCity().isNotBlank(),
+                tokens = tokens,
+                lowRam = lowRam
+            ) {
+                showWeatherCitySearchPrompt()
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeToggleRow(this, "Use Fahrenheit (°F)", "Off uses Celsius (°C)", prefs.isWeatherFahrenheit(), tokens, lowRam, TvIconKind.DISPLAY) { v ->
+                prefs.setWeatherFahrenheit(v)
+            }
+        )
+
+        addHeading("Clock, Greeting & Auto Day/Night Theme")
+        val clkRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("AUTO" to "Auto", "12H" to "12-Hour", "24H" to "24-Hour").forEach { (m, lbl) ->
+            clkRow.addView(TvGlassUi.makeIconPill(this, lbl, null, tokens, lowRam, highlighted = prefs.getClockFormatMode() == m) {
+                prefs.setClockFormatMode(m)
+                rebuildActiveSection()
+            })
+        }
+        sectionContainer.addView(clkRow)
+        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Greeting in Header", "Displays Good Morning / Evening next to Shibma TV", prefs.isGreetingEnabled(), tokens, lowRam, TvIconKind.HOME) { prefs.setGreetingEnabled(it) })
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(this, "Greeting Name: ${prefs.getGreetingName().ifBlank { "(None)" }}", "Tap to personalize header greeting", TvIconKind.PROFILE, false, tokens, lowRam) {
+                drawerHost.showTextPrompt("Custom Greeting Name", "Shown after Good Morning / Evening", prefs.getGreetingName(), "e.g., Alex", tokens = tokens, lowRam = lowRam, neutralLabel = "Clear", onNeutral = { prefs.setGreetingName(""); rebuildActiveSection() }) { n ->
+                    prefs.setGreetingName(n)
+                    rebuildActiveSection()
+                }
+            }
+        )
+        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Auto Day / Night Theme Schedule", "Automatically flips Light/Dark Glass by hour", prefs.isDayNightScheduleEnabled(), tokens, lowRam, TvIconKind.SUN_MOON) { prefs.setDayNightScheduleEnabled(it) })
+        sectionContainer.addView(TvGlassUi.makeSliderRow(this, "Day Mode Start Hour", 4, 12, prefs.getDayStartHour(), 1, ":00", tokens, lowRam) { prefs.setDayStartHour(it) })
+        sectionContainer.addView(TvGlassUi.makeSliderRow(this, "Night Mode Start Hour", 16, 23, prefs.getNightStartHour(), 1, ":00", tokens, lowRam) { prefs.setNightStartHour(it) })
+
+        addHeading("Profiles (Family / Kids / Guest)")
+        val profiles = prefs.getProfiles()
+        val activeProf = prefs.getActiveProfile()
+        profiles.forEach { prof ->
+            sectionContainer.addView(
+                TvGlassUi.makeActionRowCard(
+                    context = this,
+                    title = "${prof.name}${if (prof.isKidsMode) " (Kids Safe)" else ""}",
+                    subtitle = if (prof.id == activeProf.id) "Active profile · independent pins & hidden apps" else "Tap to switch to this profile",
+                    iconKind = TvIconKind.PROFILE,
+                    selected = prof.id == activeProf.id,
+                    tokens = tokens,
+                    lowRam = lowRam
+                ) {
+                    prefs.setActiveProfileId(prof.id)
+                    rebuildActiveSection()
+                    Toast.makeText(this, "Active profile: ${prof.name}", Toast.LENGTH_SHORT).show()
+                }
+            )
+        }
+        val profBtnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        profBtnRow.addView(TvGlassUi.makeIconPill(this, "+ Add Profile", TvIconKind.PLUS, tokens, lowRam) {
+            drawerHost.showTextPrompt("New Profile Name", "Creates independent dock, hidden & locked apps", "", "e.g., Cinema", tokens = tokens, lowRam = lowRam) { name ->
+                if (name.isNotBlank()) {
+                    val created = prefs.addProfile(name, isKidsMode = false)
+                    prefs.setActiveProfileId(created.id)
+                    rebuildActiveSection()
+                }
+            }
+        })
+        if (activeProf.id != com.shibma.launcher.core.system.LauncherProfile.DEFAULT_ID) {
+            profBtnRow.addView(TvGlassUi.makeIconPill(this, "Delete ${activeProf.name}", TvIconKind.STOCK_HOME, tokens.copy(accentColor = 0xFFF43F5E.toInt()), lowRam) {
+                prefs.deleteProfile(activeProf.id)
+                rebuildActiveSection()
+            })
+        }
+        sectionContainer.addView(profBtnRow)
+
+        addHeading("System Integrations & Smart TV Features")
+        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Continue Watching / Watch Next Row", "Shows Android TV preview programs (API 26+ TVs)", prefs.isWatchNextEnabled(), tokens, lowRam, TvIconKind.LIVE_TV) { prefs.setWatchNextEnabled(it) })
+        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Voice Search Action", "Shows mic button using TV remote voice recognition", prefs.isVoiceSearchEnabled(), tokens, lowRam, TvIconKind.MIC) { prefs.setVoiceSearchEnabled(it) })
+        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "3D Focus Tilt (Balanced / Flagship)", "Subtle perspective tilt on focused cards", themeConfig.tilt3DEnabled, tokens, lowRam, TvIconKind.DISPLAY) { updateThemeConfig { cfg -> cfg.copy(tilt3DEnabled = it) } })
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(this, "Now Playing Media Control Access", "Optional Notification Listener for live Control Center transport bar", TvIconKind.MUSIC, false, tokens, lowRam) {
+                runCatching { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(this, "System Screen Saver Picker", "Choose 'Shibma Shader Ambient' in Android TV Settings", TvIconKind.SCREENSAVER, false, tokens, lowRam) {
+                runCatching { startActivity(Intent(Settings.ACTION_DREAM_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    .onFailure { Toast.makeText(this, "Open Android Settings → Screen saver", Toast.LENGTH_SHORT).show() }
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(this, "Run First-Time Setup Wizard", "Re-open quick universal TV setup next time Home opens", TvIconKind.HOME, false, tokens, lowRam) {
+                prefs.setFirstRunCompleted(false)
+                Toast.makeText(this, "Setup Wizard will open next time you return Home", Toast.LENGTH_SHORT).show()
+            }
+        )
+        sectionContainer.addView(
+            TvGlassUi.makeActionRowCard(
+                context = this,
+                title = "Reset Universal TV Settings",
+                subtitle = "Resets overscan, Live TV override, weather, clock, greeting & schedule",
+                iconKind = TvIconKind.UPDATE,
+                selected = false,
+                tokens = tokens.copy(accentColor = 0xFFF43F5E.toInt()),
+                lowRam = lowRam
+            ) {
+                prefs.resetUniversalTvSettings()
+                rebuildAll()
+                Toast.makeText(this, "Universal TV settings reset", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    private fun showLiveTvOverridePicker() {
+        val repo = AppDiscoveryRepository(this)
+        val apps = repo.discoverApps(includeHidden = false)
+        val items = mutableListOf(
+            com.shibma.launcher.core.design.DrawerActionItem("Auto-Detect (Recommended)", "Automatically picks built-in OEM Live TV", TvIconKind.LIVE_TV, prefs.getPreferredLiveTvPackage().isBlank()) {
+                prefs.setPreferredLiveTvPackage("")
+                rebuildActiveSection()
+            }
+        )
+        apps.forEach { app ->
+            items.add(
+                com.shibma.launcher.core.design.DrawerActionItem(app.label, app.packageName, TvIconKind.LIVE_TV, prefs.getPreferredLiveTvPackage() == app.packageName) {
+                    prefs.setPreferredLiveTvPackage(app.packageName)
+                    rebuildActiveSection()
+                }
+            )
+        }
+        drawerHost.showDrawer("Choose Live TV App", "Works on any TV box or IPTV player", tokens, lowRam, items)
+    }
+
+    private fun showWeatherCitySearchPrompt() {
+        drawerHost.showTextPrompt("Search Weather City", "Type city name (no API key needed)", prefs.getWeatherCityLabel(), "e.g., London, Tokyo, Mumbai, New York", tokens = tokens, lowRam = lowRam, positiveLabel = "Find City", neutralLabel = "Clear", onNeutral = {
+            prefs.setWeatherCoords("")
+            prefs.setWeatherCityLabel("")
+            prefs.setCachedWeatherSummary("")
+            rebuildActiveSection()
+        }) { query ->
+            Toast.makeText(this, "Searching $query…", Toast.LENGTH_SHORT).show()
+            WeatherRepository.searchCitiesAsync(query) { results ->
+                runOnUiThread {
+                    if (results.isEmpty()) {
+                        Toast.makeText(this, "No cities found for '$query'", Toast.LENGTH_SHORT).show()
+                    } else {
+                        drawerHost.showDrawer(
+                            title = "Select City",
+                            subtitle = "Weather updates automatically when online",
+                            tokens = tokens,
+                            lowRam = lowRam,
+                            items = results.map { c ->
+                                com.shibma.launcher.core.design.DrawerActionItem(c.displayLabel(), "${c.latitude}, ${c.longitude}", TvIconKind.DISPLAY) {
+                                    prefs.setWeatherCoords(c.coordsPair())
+                                    prefs.setWeatherCityLabel(c.displayLabel())
+                                    prefs.setShowWeatherSection(true)
+                                    rebuildActiveSection()
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun buildLiquidGlassSection() {
@@ -787,7 +1115,7 @@ class ThemeStudioActivity : AppCompatActivity() {
         sectionContainer.addView(
             TvGlassUi.makeActionRowCard(
                 context = this,
-                title = "Open Remote, Air Mouse & CARO Input Settings",
+                title = "Open Remote, Air Mouse & Universal Input Settings",
                 subtitle = "Prism pointer, speed, test area, UDP bridge & reset defaults",
                 iconKind = TvIconKind.REMOTE,
                 selected = false,
