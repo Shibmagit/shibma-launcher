@@ -40,21 +40,25 @@ object WeatherRepository {
                 }
                 try {
                     val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    val arr = JSONObject(body).optJSONArray("results") ?: return@use emptyList()
-                    val out = ArrayList<WeatherCityResult>(arr.length())
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        out.add(
-                            WeatherCityResult(
-                                name = o.optString("name", ""),
-                                region = o.optString("admin1", ""),
-                                country = o.optString("country_code", o.optString("country", "")),
-                                latitude = o.optDouble("latitude", 0.0),
-                                longitude = o.optDouble("longitude", 0.0)
+                    val arr = JSONObject(body).optJSONArray("results")
+                    if (arr == null) {
+                        emptyList()
+                    } else {
+                        val out = ArrayList<WeatherCityResult>(arr.length())
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            out.add(
+                                WeatherCityResult(
+                                    name = o.optString("name", ""),
+                                    region = o.optString("admin1", ""),
+                                    country = o.optString("country_code", o.optString("country", "")),
+                                    latitude = o.optDouble("latitude", 0.0),
+                                    longitude = o.optDouble("longitude", 0.0)
+                                )
                             )
-                        )
+                        }
+                        out
                     }
-                    out
                 } finally {
                     conn.disconnect()
                 }
