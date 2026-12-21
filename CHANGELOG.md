@@ -2,6 +2,16 @@
 
 All notable changes to **Shibma Launcher** are documented in this file.
 
+## [v2.1.0] — Bundled Copyright-Free Nature & Wildlife Wallpapers
+
+### Added
+- **8 Stock Nature & Wildlife Wallpapers (Offline, Copyright-Free, `1280×720`):**
+  - **Nature:** *Misty Alps*, *Emerald Forest*, *Hidden Falls*, and *Savanna Dusk*.
+  - **Wildlife:** *Snow Leopard*, *Bengal Tiger*, *Forest Stag*, and *Humpback Whale*.
+  - Optimized to `~1.09 MB` total bundled size using `RGB_565` decoding (`~1–1.8 MB` RAM when active) so older 1 GB RAM boxes stay fast.
+- **Theme Studio Selector & Scrollable Rows:** Added dedicated scrollable **Stock Nature Wallpapers** and **Stock Wildlife Wallpapers** rows in **Theme Studio → Appearance**, automatically switching off any active shader overlay on tap and extracting dominant color for adaptive Liquid Glass tinting.
+- **Screensaver & DreamService Support:** Added all 8 stock photos to the **Screensaver** Left/Right cycle (with clean bitmap recycling) and respected selected stock photos inside Android TV's official `ShibmaDreamService`.
+
 ## [v2.0.0] — Universal Android TV Edition, Real-Life GPU Shaders & Next-Gen Customization
 
 ### Added — Universal Android TV Compatibility

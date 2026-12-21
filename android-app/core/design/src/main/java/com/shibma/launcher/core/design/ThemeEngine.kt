@@ -61,6 +61,14 @@ enum class WallpaperStyle(val displayName: String) {
     AURORA_FOREST("Northern Lights"),
     OCEAN_HORIZON("Pacific Horizon"),
     DESERT_NIGHT("Canyon Stars"),
+    PHOTO_ALPINE_LAKE("Misty Alps"),
+    PHOTO_REDWOOD_FOREST("Emerald Forest"),
+    PHOTO_WATERFALL("Hidden Falls"),
+    PHOTO_SAVANNA_DUSK("Savanna Dusk"),
+    PHOTO_SNOW_LEOPARD("Snow Leopard"),
+    PHOTO_BENGAL_TIGER("Bengal Tiger"),
+    PHOTO_FOREST_STAG("Forest Stag"),
+    PHOTO_HUMPBACK_WHALE("Humpback Whale"),
     AMBIENT_ORBS("Luminous Orbs"),
     AURORA_WAVE("Aurora Horizon"),
     CYBER_GRID("Prismatic Grid"),
@@ -69,6 +77,15 @@ enum class WallpaperStyle(val displayName: String) {
 
     val isNatureScene: Boolean
         get() = this == ALPINE_TWILIGHT || this == AURORA_FOREST || this == OCEAN_HORIZON || this == DESERT_NIGHT
+
+    val isStockNaturePhoto: Boolean
+        get() = this == PHOTO_ALPINE_LAKE || this == PHOTO_REDWOOD_FOREST || this == PHOTO_WATERFALL || this == PHOTO_SAVANNA_DUSK
+
+    val isStockWildlifePhoto: Boolean
+        get() = this == PHOTO_SNOW_LEOPARD || this == PHOTO_BENGAL_TIGER || this == PHOTO_FOREST_STAG || this == PHOTO_HUMPBACK_WHALE
+
+    val isStockPhoto: Boolean
+        get() = isStockNaturePhoto || isStockWildlifePhoto
 }
 
 data class GlassConfig(
@@ -576,6 +593,49 @@ object ThemeEngine {
 }
 
 object WallpaperDecoder {
+    fun stockDrawableRes(style: WallpaperStyle): Int? = when (style) {
+        WallpaperStyle.PHOTO_ALPINE_LAKE -> R.drawable.wp_nature_alps
+        WallpaperStyle.PHOTO_REDWOOD_FOREST -> R.drawable.wp_nature_forest
+        WallpaperStyle.PHOTO_WATERFALL -> R.drawable.wp_nature_waterfall
+        WallpaperStyle.PHOTO_SAVANNA_DUSK -> R.drawable.wp_nature_savanna
+        WallpaperStyle.PHOTO_SNOW_LEOPARD -> R.drawable.wp_wildlife_snow_leopard
+        WallpaperStyle.PHOTO_BENGAL_TIGER -> R.drawable.wp_wildlife_tiger
+        WallpaperStyle.PHOTO_FOREST_STAG -> R.drawable.wp_wildlife_stag
+        WallpaperStyle.PHOTO_HUMPBACK_WHALE -> R.drawable.wp_wildlife_whale
+        else -> null
+    }
+
+    fun decodeForTheme(
+        context: Context,
+        config: ThemeConfig,
+        reqWidth: Int = 1280,
+        reqHeight: Int = 720
+    ): Bitmap? = when {
+        config.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE && !config.customWallpaperUri.isNullOrBlank() ->
+            decodeSampled(context, config.customWallpaperUri, reqWidth, reqHeight)
+        config.wallpaperStyle.isStockPhoto ->
+            decodeStockWallpaper(context, config.wallpaperStyle, reqWidth, reqHeight)
+        else -> null
+    }
+
+    fun decodeStockWallpaper(
+        context: Context,
+        style: WallpaperStyle,
+        reqWidth: Int = 1280,
+        reqHeight: Int = 720
+    ): Bitmap? {
+        val resId = stockDrawableRes(style) ?: return null
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeResource(context.resources, resId, bounds)
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = computeInSampleSize(bounds.outWidth.coerceAtLeast(1), bounds.outHeight.coerceAtLeast(1), reqWidth, reqHeight)
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeResource(context.resources, resId, opts)
+        }.getOrNull()
+    }
+
     fun decodeSampled(context: Context, uriString: String, reqWidth: Int = 1280, reqHeight: Int = 720): Bitmap? {
         val uri = Uri.parse(uriString)
         return runCatching {

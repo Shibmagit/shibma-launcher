@@ -140,7 +140,7 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
 
         canvas.drawColor(tokens.backgroundColor)
         val wp = wallpaperBitmap
-        if (wp != null && !wp.isRecycled && tokens.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE) {
+        if (wp != null && !wp.isRecycled && (tokens.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE || tokens.wallpaperStyle.isStockPhoto)) {
             srcRect.set(0, 0, wp.width, wp.height)
             dstRect.set(0, 0, width, height)
             canvas.drawBitmap(wp, srcRect, dstRect, bgPaint)
@@ -175,7 +175,15 @@ class LiquidGlassBackdropView @JvmOverloads constructor(
             WallpaperStyle.ALPINE_TWILIGHT,
             WallpaperStyle.AURORA_FOREST,
             WallpaperStyle.OCEAN_HORIZON,
-            WallpaperStyle.DESERT_NIGHT -> Unit
+            WallpaperStyle.DESERT_NIGHT,
+            WallpaperStyle.PHOTO_ALPINE_LAKE,
+            WallpaperStyle.PHOTO_REDWOOD_FOREST,
+            WallpaperStyle.PHOTO_WATERFALL,
+            WallpaperStyle.PHOTO_SAVANNA_DUSK,
+            WallpaperStyle.PHOTO_SNOW_LEOPARD,
+            WallpaperStyle.PHOTO_BENGAL_TIGER,
+            WallpaperStyle.PHOTO_FOREST_STAG,
+            WallpaperStyle.PHOTO_HUMPBACK_WHALE -> Unit
             WallpaperStyle.AURORA_WAVE -> {
                 bgPaint.shader = LinearGradient(
                     0f,

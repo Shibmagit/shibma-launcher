@@ -56,6 +56,14 @@ class ScreensaverActivity : AppCompatActivity() {
         ShaderTheme.IRIDESCENT_FILM to WallpaperStyle.DEEP_OBSIDIAN,
         ShaderTheme.SUNSET_OCEAN to WallpaperStyle.OCEAN_HORIZON,
         ShaderTheme.HEARTH_EMBERS to WallpaperStyle.DESERT_NIGHT,
+        ShaderTheme.OFF to WallpaperStyle.PHOTO_ALPINE_LAKE,
+        ShaderTheme.OFF to WallpaperStyle.PHOTO_REDWOOD_FOREST,
+        ShaderTheme.OFF to WallpaperStyle.PHOTO_WATERFALL,
+        ShaderTheme.OFF to WallpaperStyle.PHOTO_SAVANNA_DUSK,
+        ShaderTheme.OFF to WallpaperStyle.PHOTO_SNOW_LEOPARD,
+        ShaderTheme.OFF to WallpaperStyle.PHOTO_BENGAL_TIGER,
+        ShaderTheme.OFF to WallpaperStyle.PHOTO_FOREST_STAG,
+        ShaderTheme.OFF to WallpaperStyle.PHOTO_HUMPBACK_WHALE,
         ShaderTheme.OFF to WallpaperStyle.ALPINE_TWILIGHT,
         ShaderTheme.OFF to WallpaperStyle.AURORA_FOREST,
         ShaderTheme.OFF to WallpaperStyle.OCEAN_HORIZON,
@@ -63,6 +71,7 @@ class ScreensaverActivity : AppCompatActivity() {
     )
     private var sceneIdx = 0
     private var customBitmap: Bitmap? = null
+    private var activeStockBitmap: Bitmap? = null
     private lateinit var baseConfig: ThemeConfig
     private lateinit var prefs: ShibmaPrefs
     private var lowRam = false
@@ -212,6 +221,12 @@ class ScreensaverActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        activeStockBitmap?.recycle()
+        activeStockBitmap = null
+        super.onDestroy()
+    }
+
     private fun applyActiveScene() {
         if (customBitmap != null) {
             shaderView.applyConfig(baseConfig.shader.copy(theme = ShaderTheme.OFF), shaderScale, shaderFps, 0xFF38BDF8.toInt(), 0xFFA855F7.toInt(), true, 0.16f, true)
@@ -224,7 +239,17 @@ class ScreensaverActivity : AppCompatActivity() {
             baseConfig.copy(wallpaperStyle = nature, backgroundDimAlpha = 0.14f),
             lowRamMode = lowRam
         )
-        backdropView.applyTheme(nextTokens, null, lowRam)
+        val prevStock = activeStockBitmap
+        val nextStock = if (shader == ShaderTheme.OFF && nature.isStockPhoto) {
+            WallpaperDecoder.decodeStockWallpaper(this, nature, if (lowRam) 960 else 1280, if (lowRam) 540 else 720)
+        } else {
+            null
+        }
+        activeStockBitmap = nextStock
+        backdropView.applyTheme(nextTokens, nextStock, lowRam)
+        if (prevStock != null && prevStock != nextStock && !prevStock.isRecycled) {
+            prevStock.recycle()
+        }
         if (shader != ShaderTheme.OFF) {
             shaderView.applyConfig(
                 config = baseConfig.shader.copy(theme = shader),

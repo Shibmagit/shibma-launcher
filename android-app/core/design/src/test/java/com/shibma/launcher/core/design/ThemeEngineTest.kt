@@ -98,4 +98,16 @@ class ThemeEngineTest {
         val restored = ThemeConfig.fromJson(cfg.toJson())
         assertEquals(WallpaperStyle.AURORA_FOREST, restored.wallpaperStyle)
     }
+
+    @Test
+    fun stockNatureAndWildlifePhotosRoundTrip() {
+        val nature = WallpaperStyle.entries.filter { it.isStockNaturePhoto }
+        val wildlife = WallpaperStyle.entries.filter { it.isStockWildlifePhoto }
+        assertEquals(4, nature.size)
+        assertEquals(4, wildlife.size)
+        assertEquals(8, WallpaperStyle.entries.count { it.isStockPhoto })
+        val cfg = ThemeConfig(wallpaperStyle = WallpaperStyle.PHOTO_SNOW_LEOPARD)
+        val restored = ThemeConfig.fromJson(cfg.toJson())
+        assertEquals(WallpaperStyle.PHOTO_SNOW_LEOPARD, restored.wallpaperStyle)
+    }
 }

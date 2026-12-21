@@ -431,11 +431,12 @@ class HomeActivity : AppCompatActivity() {
             cfg = cfg.copy(shader = cfg.shader.copy(theme = ShaderTheme.OFF), reduceMotion = true)
         }
 
-        decodedWallpaper = if (cfg.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE && !cfg.customWallpaperUri.isNullOrBlank()) {
-            WallpaperDecoder.decodeSampled(this, cfg.customWallpaperUri!!, 1280, 720)
-        } else {
-            null
-        }
+        decodedWallpaper = WallpaperDecoder.decodeForTheme(
+            context = this,
+            config = cfg,
+            reqWidth = if (lowRamPolicy.enabled) 960 else 1280,
+            reqHeight = if (lowRamPolicy.enabled) 540 else 720
+        )
         val domColor = decodedWallpaper?.let { WallpaperDecoder.extractDominantColor(it) }
         tokens = ThemeEngine.resolve(cfg, wallpaperDominantColor = domColor, lowRamMode = lowRamPolicy.enabled)
     }

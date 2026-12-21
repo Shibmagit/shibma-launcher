@@ -45,7 +45,8 @@ Shibma Launcher gives your TV a clean, smooth glass home screen with animated ba
 ## Main Features (`v2.0.0`)
 
 - **Works on Almost Any TV or Box:** Runs smoothly on older **1 GB RAM / 720p** boxes all the way up to modern **4K Google TV**, **Nvidia Shield**, **Sony**, **TCL**, **Hisense**, **Xiaomi**, and **Fire TV** (sideload). Automatically adjusts its effects to match your TV's speed.
-- **Gorgeous Animated Backgrounds:** Choose from **8 living motion themes** — *Liquid Caustics*, *Aurora Borealis*, *Molten Silk*, *Rain on Glass*, *Cosmic Nebula*, *Iridescent Film*, *Sunset Ocean*, and *Hearth Embers* — plus built-in nature wallpapers and custom pictures.
+- **8 Stock Nature & Wildlife Wallpapers:** Built-in copyright-free `1280×720` photography — *Misty Alps*, *Emerald Forest*, *Hidden Falls*, *Savanna Dusk*, *Snow Leopard*, *Bengal Tiger*, *Forest Stag*, and *Humpback Whale* — ready offline for both Home and Screensaver (plus custom photos and 4 illustrated scenes).
+- **Gorgeous Animated Backgrounds:** Choose from **8 living motion themes** — *Liquid Caustics*, *Aurora Borealis*, *Molten Silk*, *Rain on Glass*, *Cosmic Nebula*, *Iridescent Film*, *Sunset Ocean*, and *Hearth Embers*.
 - **Sleek Liquid Glass Design:** Floating frosted panels, smooth animated focus glow that follows your remote, crisp rounded app cards, and a polished Control Center panel.
 - **9 Ready-Made Themes + Full Customization:** Switch instantly between *Shibma Liquid Glass*, *Aurora Glass*, *Cinema Amber*, *Frosted Obsidian*, *Shibma Minimal*, *Google TV Inspired*, *Apple TV Inspired*, *Cyberpunk*, and *AMOLED Dark*. Tweak colors, blur, glass look, screen edges, icons, and layouts inside **Theme Studio** — and reset any individual setting anytime.
 - **Easy App Organization:** Pin your favorite apps to the top row, see recently used apps below it, hide clutter, make folders, sort apps, and jump right into **Live TV** or HDMI/AV inputs from one place.

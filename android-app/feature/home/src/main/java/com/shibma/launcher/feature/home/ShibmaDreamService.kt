@@ -53,11 +53,7 @@ class ShibmaDreamService : DreamService() {
         val lowRam = prefs.resolveLowRamActive(snap.lowRamRecommended)
         val tokens = ThemeEngine.resolve(cfg, lowRamMode = lowRam)
 
-        val wp = if (cfg.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE && !cfg.customWallpaperUri.isNullOrBlank()) {
-            WallpaperDecoder.decodeSampled(this, cfg.customWallpaperUri!!, 1280, 720)
-        } else {
-            null
-        }
+        val wp = WallpaperDecoder.decodeForTheme(this, cfg, 1280, 720)
 
         val d = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * d).toInt()
@@ -68,8 +64,11 @@ class ShibmaDreamService : DreamService() {
         }
         root.addView(fallbackBackdrop)
 
-        val effectiveShader = if (cfg.shader.theme != ShaderTheme.OFF) cfg.shader
-        else cfg.shader.copy(theme = ShaderTheme.AURORA_BOREALIS)
+        val effectiveShader = when {
+            cfg.shader.theme != ShaderTheme.OFF -> cfg.shader
+            cfg.wallpaperStyle.isStockPhoto || cfg.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE -> cfg.shader
+            else -> cfg.shader.copy(theme = ShaderTheme.AURORA_BOREALIS)
+        }
 
         val sv = ShaderBackdropView(this).apply {
             applyConfig(

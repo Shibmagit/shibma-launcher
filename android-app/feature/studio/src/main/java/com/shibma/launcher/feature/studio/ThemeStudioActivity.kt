@@ -10,6 +10,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -296,11 +297,7 @@ class ThemeStudioActivity : AppCompatActivity() {
         val snap = LowRamMonitor.readSnapshot(this)
         lowRam = prefs.resolveLowRamActive(snap.lowRamRecommended)
 
-        val decodedWp = if (themeConfig.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE && !themeConfig.customWallpaperUri.isNullOrBlank()) {
-            WallpaperDecoder.decodeSampled(this, themeConfig.customWallpaperUri!!, 960, 540)
-        } else {
-            null
-        }
+        val decodedWp = WallpaperDecoder.decodeForTheme(this, themeConfig, 960, 540)
         wallpaperDominantColor = decodedWp?.let { WallpaperDecoder.extractDominantColor(it) }
         tokens = ThemeEngine.resolve(themeConfig, wallpaperDominantColor = wallpaperDominantColor, lowRamMode = lowRam)
 
@@ -486,21 +483,61 @@ class ThemeStudioActivity : AppCompatActivity() {
         }
         sectionContainer.addView(fontRow)
 
-        addHeading("Inbuilt Nature Wallpapers (Home & Aerial)")
-        val natureRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        val gap = (8 * resources.displayMetrics.density).toInt()
+
+        addHeading("Stock Nature Wallpapers (Copyright-Free)")
+        val stockNatureScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = (8 * resources.displayMetrics.density).toInt() }
+            ).apply { bottomMargin = gap }
         }
-        WallpaperStyle.entries.filter { it.isNatureScene }.forEach { wp ->
-            natureRow.addView(TvGlassUi.makeIconPill(this, wp.displayName, TvIconKind.SCREENSAVER, tokens, lowRam, highlighted = themeConfig.wallpaperStyle == wp) {
-                updateThemeConfig { it.copy(wallpaperStyle = wp) }
+        val stockNatureRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        WallpaperStyle.entries.filter { it.isStockNaturePhoto }.forEach { wp ->
+            stockNatureRow.addView(TvGlassUi.makeIconPill(this, wp.displayName, TvIconKind.SCREENSAVER, tokens, lowRam, highlighted = themeConfig.wallpaperStyle == wp && themeConfig.shader.theme == ShaderTheme.OFF) {
+                updateThemeConfig { it.copy(wallpaperStyle = wp, shader = it.shader.copy(theme = ShaderTheme.OFF)) }
                 rebuildAll(restoreFocusTag = "wp:${wp.name}")
             }.apply { tag = "wp:${wp.name}" })
         }
-        sectionContainer.addView(natureRow)
+        stockNatureScroll.addView(stockNatureRow)
+        sectionContainer.addView(stockNatureScroll)
+
+        addHeading("Stock Wildlife Wallpapers (Copyright-Free)")
+        val stockWildlifeScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = gap }
+        }
+        val stockWildlifeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        WallpaperStyle.entries.filter { it.isStockWildlifePhoto }.forEach { wp ->
+            stockWildlifeRow.addView(TvGlassUi.makeIconPill(this, wp.displayName, TvIconKind.SCREENSAVER, tokens, lowRam, highlighted = themeConfig.wallpaperStyle == wp && themeConfig.shader.theme == ShaderTheme.OFF) {
+                updateThemeConfig { it.copy(wallpaperStyle = wp, shader = it.shader.copy(theme = ShaderTheme.OFF)) }
+                rebuildAll(restoreFocusTag = "wp:${wp.name}")
+            }.apply { tag = "wp:${wp.name}" })
+        }
+        stockWildlifeScroll.addView(stockWildlifeRow)
+        sectionContainer.addView(stockWildlifeScroll)
+
+        addHeading("Illustrated Nature Scenes")
+        val natureScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = gap }
+        }
+        val natureRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        WallpaperStyle.entries.filter { it.isNatureScene }.forEach { wp ->
+            natureRow.addView(TvGlassUi.makeIconPill(this, wp.displayName, TvIconKind.SCREENSAVER, tokens, lowRam, highlighted = themeConfig.wallpaperStyle == wp && themeConfig.shader.theme == ShaderTheme.OFF) {
+                updateThemeConfig { it.copy(wallpaperStyle = wp, shader = it.shader.copy(theme = ShaderTheme.OFF)) }
+                rebuildAll(restoreFocusTag = "wp:${wp.name}")
+            }.apply { tag = "wp:${wp.name}" })
+        }
+        natureScroll.addView(natureRow)
+        sectionContainer.addView(natureScroll)
 
         addHeading("Studio Gradients & Custom Photo")
         val wpRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
