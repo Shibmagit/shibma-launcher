@@ -14,6 +14,23 @@ Shibma Launcher gives your TV a clean, smooth glass home screen with animated ba
 
 ---
 
+## Screenshots
+
+<p align="center">
+  <img src="screenshots/shibma-launcher-01-home.png" width="48%" alt="Shibma Launcher Home" />
+  <img src="screenshots/shibma-launcher-02-apps.png" width="48%" alt="Shibma Launcher Apps" />
+</p>
+<p align="center">
+  <img src="screenshots/shibma-launcher-03-store.png" width="48%" alt="Shibma Store" />
+  <img src="screenshots/shibma-launcher-04-studio.png" width="48%" alt="Theme Studio" />
+</p>
+<p align="center">
+  <img src="screenshots/shibma-launcher-05-tools.png" width="48%" alt="Shibma Utilities" />
+  <img src="screenshots/shibma-launcher-06-controls.png" width="48%" alt="Control Center" />
+</p>
+
+---
+
 ## Download & Install
 
 1. Download **[Shibma-Launcher.apk](https://github.com/Shibmagit/shibma-launcher/releases/latest/download/Shibma-Launcher.apk)**.
