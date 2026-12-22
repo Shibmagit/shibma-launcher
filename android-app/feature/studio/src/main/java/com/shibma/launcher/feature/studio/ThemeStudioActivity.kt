@@ -804,7 +804,7 @@ class ThemeStudioActivity : AppCompatActivity() {
             )
         }
         val profBtnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        profBtnRow.addView(TvGlassUi.makeIconPill(this, "+ Add Profile", TvIconKind.PLUS, tokens, lowRam) {
+        profBtnRow.addView(TvGlassUi.makeIconPill(this, "Add Profile", TvIconKind.PLUS, tokens, lowRam) {
             drawerHost.showTextPrompt("New Profile Name", "Creates independent dock, hidden & locked apps", "", "e.g., Cinema", tokens = tokens, lowRam = lowRam) { name ->
                 if (name.isNotBlank()) {
                     val created = prefs.addProfile(name, isKidsMode = false)
@@ -822,6 +822,7 @@ class ThemeStudioActivity : AppCompatActivity() {
         sectionContainer.addView(profBtnRow)
 
         addHeading("System Integrations & Smart TV Features")
+        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Hide Local IP Address", "Hides your box's IP address in Control Center & Device Centre", prefs.isHideIpEnabled(), tokens, lowRam, TvIconKind.LOCK) { prefs.setHideIpEnabled(it) })
         sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Continue Watching / Watch Next Row", "Shows Android TV preview programs (API 26+ TVs)", prefs.isWatchNextEnabled(), tokens, lowRam, TvIconKind.LIVE_TV) { prefs.setWatchNextEnabled(it) })
         sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Voice Search Action", "Shows mic button using TV remote voice recognition", prefs.isVoiceSearchEnabled(), tokens, lowRam, TvIconKind.MIC) { prefs.setVoiceSearchEnabled(it) })
         sectionContainer.addView(TvGlassUi.makeToggleRow(this, "3D Focus Tilt (Balanced / Flagship)", "Subtle perspective tilt on focused cards", themeConfig.tilt3DEnabled, tokens, lowRam, TvIconKind.DISPLAY) { updateThemeConfig { cfg -> cfg.copy(tilt3DEnabled = it) } })

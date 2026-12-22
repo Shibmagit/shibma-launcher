@@ -59,7 +59,7 @@ object TvControlCenter {
         drawerHost.showCustomSheet(widthDp = 435, tokens = tokens, lowRam = lowRam) { container, close ->
             val mem = LowRamMonitor.readSnapshot(activity)
             val net = DeviceInfoProvider.readNetworkSummary(activity)
-            val ip = DeviceInfoProvider.readLocalIpv4Address()
+            val ipSuffix = if (prefs.isHideIpEnabled()) "" else " (${DeviceInfoProvider.readLocalIpv4Address()})"
 
             // Header Title
             container.addView(TextView(activity).apply {
@@ -71,7 +71,7 @@ object TvControlCenter {
             val statusLine = TextView(activity).apply {
                 val sleepRem = prefs.getSleepTimerRemainingMinutes()
                 val sleepTag = if (sleepRem > 0) " · Ambient in ${sleepRem}m" else ""
-                text = "${Build.MODEL} · ${mem.availableRamMb}/${mem.totalRamMb} MB Free · $net ($ip)$sleepTag"
+                text = "${Build.MODEL} · ${mem.availableRamMb}/${mem.totalRamMb} MB Free · $net$ipSuffix$sleepTag"
                 textSize = 11.5f
                 setTextColor(tokens.secondaryTextColor)
                 setPadding(0, dp(2), 0, dp(12))
@@ -312,7 +312,7 @@ object TvControlCenter {
                 ) {
                     val freedMb = LowRamMonitor.boostMemoryNow(activity)
                     val refreshed = LowRamMonitor.readSnapshot(activity)
-                    statusLine.text = "${Build.MODEL} · ${refreshed.availableRamMb}/${refreshed.totalRamMb} MB Free · $net ($ip)"
+                    statusLine.text = "${Build.MODEL} · ${refreshed.availableRamMb}/${refreshed.totalRamMb} MB Free · $net$ipSuffix"
                     Toast.makeText(activity, "Reclaimed ~$freedMb MB (${refreshed.availableRamMb} MB free)", Toast.LENGTH_SHORT).show()
                 }
             )
@@ -346,7 +346,7 @@ object TvControlCenter {
 
                 val refreshedMem = LowRamMonitor.readSnapshot(activity)
                 val sleepNote = if (chosen > 0) " · Ambient in ${chosen}m" else ""
-                statusLine.text = "${Build.MODEL} · ${refreshedMem.availableRamMb}/${refreshedMem.totalRamMb} MB Free · $net ($ip)$sleepNote"
+                statusLine.text = "${Build.MODEL} · ${refreshedMem.availableRamMb}/${refreshedMem.totalRamMb} MB Free · $net$ipSuffix$sleepNote"
 
                 val msg = if (chosen == 0) "Sleep timer cleared" else "Aerial Ambient will start in $chosen min"
                 Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()

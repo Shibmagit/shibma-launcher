@@ -46,6 +46,7 @@ class LiquidGlassCardView @JvmOverloads constructor(
     private var alwaysShowPrismaticRim = false
     private var highlightOnChildFocus = false
     private var interactiveGlass = true
+    private var glassChromeVisible = true
     private var bodyAlphaOverride: Int? = null
     private var customFocusScale = 1.06f
 
@@ -165,6 +166,14 @@ class LiquidGlassCardView @JvmOverloads constructor(
 
     fun setGlassBodyAlpha(alpha: Int?) {
         bodyAlphaOverride = alpha?.coerceIn(0, 255)
+        invalidate()
+    }
+
+    fun setGlassChromeVisible(visible: Boolean) {
+        if (glassChromeVisible == visible) return
+        glassChromeVisible = visible
+        clipToOutline = visible
+        setWillNotDraw(!visible)
         invalidate()
     }
 
@@ -608,7 +617,7 @@ class LiquidGlassCardView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (width <= 0 || height <= 0) {
+        if (!glassChromeVisible || width <= 0 || height <= 0) {
             super.onDraw(canvas)
             return
         }
@@ -630,7 +639,7 @@ class LiquidGlassCardView @JvmOverloads constructor(
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        if (width <= 0 || height <= 0) {
+        if (!glassChromeVisible || width <= 0 || height <= 0) {
             super.dispatchDraw(canvas)
             return
         }

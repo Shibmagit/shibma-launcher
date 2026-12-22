@@ -2,6 +2,15 @@
 
 All notable changes to **Shibma Launcher** are documented in this file.
 
+## [v2.3.0] — Glass OS Liquid Glass Polish, Control Center Focus Lock & Hide IP Privacy
+
+### Fixed & Improved
+- **Control Center D-pad Focus Trap (`GlassOsControlCenter`):** Fixed D-pad navigation leaking behind Control Center onto Home app tiles (`HD STREAMZ`, `YouTube`, etc.) by blocking descendant focus on `contentLayer` while the overlay is open and restoring previous focus cleanly on close.
+- **Centered Bento Tiles & Clipped Volume Pill:** Fixed icon/label alignment across every Bento Control Center tile, replaced flat shapes with real optical `LiquidGlassCardView` panels (specular rim, dome sheen, corner catchlights, smooth focus lift), clipped the vertical volume fill cleanly inside the rounded glass pill, and deepened the radial-bokeh backdrop so background tiles don't distract.
+- **Glass OS Home Overlap Fixes & Liquid Glass Chrome:** Added a weighted header spacer so the top-right status pill never collides with left greeting/chips, hid duplicate weather & category chips on the minimal Glass OS Home view, increased top spacing beneath the greeting/date, and upgraded the left vertical icon rail, status pill, and Top Shelf dock shell to optical `LiquidGlassCardView` panels (classic mode keeps zero outer border on the dock row).
+- **Hide Local IP Address Option:** Added `Hide Local IP Address` in **Theme Studio → Universal TV** plus a 1-tap `Hide IP / Show IP` glass pill inside the Bento Control Center, masking local IPv4 across both Control Centers and Device Centre.
+- **Minor Fix:** Removed duplicate `+` symbol on `"Add Profile"` button in Theme Studio.
+
 ## [v2.2.0] — Optional Glass OS Mode & Streamlined Launcher
 
 ### Added

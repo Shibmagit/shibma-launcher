@@ -109,6 +109,8 @@ class ShibmaPrefs(context: Context) {
     fun setFocusGlideEnabled(v: Boolean) = prefs.edit().putBoolean("focus_glide_enabled", v).apply()
     fun isGlassOsModeEnabled(): Boolean = prefs.getBoolean("glass_os_mode_enabled", false)
     fun setGlassOsModeEnabled(v: Boolean) = prefs.edit().putBoolean("glass_os_mode_enabled", v).apply()
+    fun isHideIpEnabled(): Boolean = prefs.getBoolean("hide_ip_enabled", false)
+    fun setHideIpEnabled(v: Boolean) = prefs.edit().putBoolean("hide_ip_enabled", v).apply()
 
     // Weather (no hardcoded city — user searches globally via Open-Meteo Geocoding)
     fun getWeatherCity(): String = prefs.getString("weather_city", "") ?: ""
@@ -475,6 +477,7 @@ class ShibmaPrefs(context: Context) {
             .remove("watch_next_enabled")
             .remove("now_playing_enabled")
             .remove("voice_search_enabled")
+            .remove("hide_ip_enabled")
             .apply()
     }
 

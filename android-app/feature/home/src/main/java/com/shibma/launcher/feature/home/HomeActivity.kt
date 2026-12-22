@@ -109,19 +109,23 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var brandBadgeView: TextView
     private lateinit var weatherInlineView: TextView
     private lateinit var navCenterScroll: HorizontalScrollView
+    private lateinit var headerSpacerView: View
     private lateinit var navCapsule: GlassSegmentedNavBar
     private lateinit var clockView: TextClock
     private lateinit var rightUtilsRow: LinearLayout
+    private lateinit var catScroll: HorizontalScrollView
     private lateinit var bodyCol: LinearLayout
     private lateinit var glassOsDateView: TextClock
-    private lateinit var glassOsStatusPill: LinearLayout
-    private lateinit var glassOsRail: LinearLayout
+    private lateinit var glassOsStatusPill: LiquidGlassCardView
+    private lateinit var glassOsStatusRow: LinearLayout
+    private lateinit var glassOsRail: LiquidGlassCardView
+    private lateinit var glassOsRailCol: LinearLayout
     private lateinit var glassOsNowPlayingCard: LiquidGlassCardView
     private lateinit var glassOsNpKicker: TextView
     private lateinit var glassOsNpTitle: TextView
     private lateinit var glassOsNpSub: TextView
     private lateinit var glassOsNpArtIcon: ImageView
-    private lateinit var glassOsDockShell: FrameLayout
+    private lateinit var glassOsDockShell: LiquidGlassCardView
 
     private lateinit var heroShowcaseStage: LinearLayout
     private lateinit var heroTitleView: TextView
@@ -567,6 +571,12 @@ class HomeActivity : AppCompatActivity() {
         navCenterScroll.addView(navCenterWrap)
         headerRow.addView(navCenterScroll)
 
+        headerSpacerView = View(this).apply {
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        }
+        headerRow.addView(headerSpacerView)
+
         rightUtilsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -585,19 +595,24 @@ class HomeActivity : AppCompatActivity() {
         rightUtilsRow.addView(clockView)
         headerRow.addView(rightUtilsRow)
 
-        glassOsStatusPill = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        glassOsStatusPill = LiquidGlassCardView(this).apply {
             isFocusable = true
             isClickable = true
+            setCornerRadiusDp(22f)
+            setFocusScaleFactor(1.03f)
             visibility = View.GONE
-            setPadding(dp(14), dp(7), dp(14), dp(7))
+            setPadding(dp(15), dp(8), dp(15), dp(8))
             setOnClickListener { openControlCenter() }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { marginStart = dp(12) }
         }
+        glassOsStatusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        glassOsStatusPill.addView(glassOsStatusRow)
         headerRow.addView(glassOsStatusPill)
 
         // 2. Minimal Apple TV Spotlight Strip (clean white title, concise meta, 1-tap Pin & Options)
@@ -740,7 +755,7 @@ class HomeActivity : AppCompatActivity() {
         bodyCol.addView(glassOsNowPlayingCard)
 
         // 3. Category Pills + Folder / Sort Bar
-        val catScroll = HorizontalScrollView(this).apply {
+        catScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             clipChildren = false
             clipToPadding = false
@@ -786,13 +801,17 @@ class HomeActivity : AppCompatActivity() {
             onAppLongClick = { showAppActionsDrawer(it) },
             onAppFocusedWithVisual = { app, banner, icon, brand -> updateHeroSpotlight(app, banner, icon, brand) }
         )
-        glassOsDockShell = FrameLayout(this).apply {
+        glassOsDockShell = LiquidGlassCardView(this).apply {
+            isFocusable = false
+            isClickable = false
+            setInteractiveGlass(false)
+            setCornerRadiusDp(26f)
             clipChildren = false
             clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
+            ).apply { bottomMargin = dp(12) }
         }
         dockRecycler = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@HomeActivity, RecyclerView.HORIZONTAL, false)
@@ -901,10 +920,12 @@ class HomeActivity : AppCompatActivity() {
         contentLayer.addView(headerScrimView)
         contentLayer.addView(headerRow)
 
-        // Optional Glass OS floating vertical left icon rail
-        glassOsRail = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+        // Optional Glass OS floating vertical left Optical Liquid Glass icon rail
+        glassOsRail = LiquidGlassCardView(this).apply {
+            isFocusable = false
+            isClickable = false
+            setInteractiveGlass(false)
+            setCornerRadiusDp(28f)
             elevation = dp(20).toFloat()
             visibility = View.GONE
             setPadding(dp(7), dp(10), dp(7), dp(10))
@@ -914,6 +935,11 @@ class HomeActivity : AppCompatActivity() {
                 Gravity.START or Gravity.CENTER_VERTICAL
             ).apply { marginStart = dp(14) }
         }
+        glassOsRailCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        glassOsRail.addView(glassOsRailCol)
         contentLayer.addView(glassOsRail)
 
         rootFrame.addView(contentLayer)
@@ -1069,32 +1095,41 @@ class HomeActivity : AppCompatActivity() {
         val glassOs = prefs.isGlassOsModeEnabled()
         val d = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * d).toInt()
-        bodyCol.setPadding(if (glassOs) dp(78) else dp(24), dp(66), dp(24), dp(18))
+        bodyCol.setPadding(if (glassOs) dp(82) else dp(24), if (glassOs) dp(80) else dp(66), dp(24), dp(18))
 
         navCenterScroll.visibility = if (glassOs) View.GONE else View.VISIBLE
+        headerSpacerView.visibility = if (glassOs) View.VISIBLE else View.GONE
         rightUtilsRow.visibility = if (glassOs) View.GONE else View.VISIBLE
         glassOsDateView.visibility = if (glassOs) View.VISIBLE else View.GONE
         glassOsDateView.setTextColor(tokens.secondaryTextColor)
+        if (glassOs) weatherInlineView.visibility = View.GONE
         glassOsStatusPill.visibility = if (glassOs) View.VISIBLE else View.GONE
         glassOsRail.visibility = if (glassOs) View.VISIBLE else View.GONE
+        catScroll.visibility = if (glassOs && selectedNavSection != "APPS") View.GONE else View.VISIBLE
         glassOsNowPlayingCard.visibility = if (glassOs && selectedNavSection != "APPS") View.VISIBLE else View.GONE
         if (glassOs) {
+            glassOsDockShell.setGlassChromeVisible(true)
+            glassOsStatusPill.applyTheme(tokens, lowRamPolicy.enabled)
+            glassOsStatusPill.setGlassBodyAlpha(if (tokens.isDark) 110 else 175)
+            glassOsRail.applyTheme(tokens, lowRamPolicy.enabled)
+            glassOsRail.setGlassBodyAlpha(if (tokens.isDark) 108 else 172)
             glassOsNowPlayingCard.applyTheme(tokens, lowRamPolicy.enabled)
-            glassOsDockShell.background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.argb(88, 72, 86, 112), Color.argb(66, 30, 40, 58))
-            ).apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(24).toFloat()
-                setStroke((1f * d).toInt().coerceAtLeast(1), Color.argb(95, 255, 255, 255))
-            }
+            glassOsNowPlayingCard.setGlassBodyAlpha(if (tokens.isDark) 102 else 170)
+            glassOsDockShell.applyTheme(tokens, lowRamPolicy.enabled)
+            glassOsDockShell.setGlassBodyAlpha(if (tokens.isDark) 96 else 160)
             glassOsDockShell.setPadding(dp(12), dp(8), dp(12), dp(8))
+            glassOsStatusPill.post { glassOsStatusPill.setBackdropSource(backdropView) }
+            glassOsRail.post { glassOsRail.setBackdropSource(backdropView) }
+            glassOsNowPlayingCard.post { glassOsNowPlayingCard.setBackdropSource(backdropView) }
+            glassOsDockShell.post { glassOsDockShell.setBackdropSource(backdropView) }
             rebuildGlassOsStatusPill()
             rebuildGlassOsLeftRail()
             refreshGlassOsNowPlayingCard()
         } else {
-            glassOsDockShell.background = null
+            glassOsDockShell.setGlassChromeVisible(false)
+            glassOsDockShell.setGlassBodyAlpha(0)
             glassOsDockShell.setPadding(0, 0, 0, 0)
+            glassOsDockShell.background = null
         }
 
         rebuildNavigationAndActions()
@@ -1195,6 +1230,9 @@ class HomeActivity : AppCompatActivity() {
             layout != HomeLayoutMode.FULL_DRAWER
 
         heroShowcaseStage.visibility = if (showHero) View.VISIBLE else View.GONE
+        if (::catScroll.isInitialized) {
+            catScroll.visibility = if (glassOs && !forceAppsView) View.GONE else View.VISIBLE
+        }
         if (::glassOsNowPlayingCard.isInitialized) {
             glassOsNowPlayingCard.visibility = if (glassOs && !forceAppsView) View.VISIBLE else View.GONE
         }
@@ -1216,68 +1254,46 @@ class HomeActivity : AppCompatActivity() {
     private fun rebuildGlassOsStatusPill() {
         val d = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * d).toInt()
-        glassOsStatusPill.removeAllViews()
-        val normalBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(20).toFloat()
-            setColor(Color.argb(92, 48, 60, 82))
-            setStroke((1f * d).toInt().coerceAtLeast(1), Color.argb(90, 255, 255, 255))
-        }
-        val focusBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(20).toFloat()
-            setColor(Color.argb(138, 72, 90, 122))
-            setStroke((2f * d).toInt().coerceAtLeast(2), Color.WHITE)
-        }
-        glassOsStatusPill.background = normalBg
-        glassOsStatusPill.setOnFocusChangeListener { v, hasFocus ->
-            v.background = if (hasFocus) focusBg else normalBg
-        }
+        glassOsStatusRow.removeAllViews()
 
         val netOn = DeviceInfoProvider.readNetworkSummary(this) != "Offline"
-        glassOsStatusPill.addView(ImageView(this).apply {
-            setImageDrawable(TvVectorDrawable(TvIconKind.WIFI, if (netOn) Color.WHITE else 0x88CBD5E1.toInt()))
-            layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(8) }
+        glassOsStatusRow.addView(ImageView(this).apply {
+            setImageDrawable(TvVectorDrawable(TvIconKind.WIFI, if (netOn) tokens.primaryTextColor else 0x88CBD5E1.toInt()))
+            layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(9) }
         })
         val btOn = runCatching {
             @Suppress("DEPRECATION")
             BluetoothAdapter.getDefaultAdapter()?.isEnabled == true
         }.getOrDefault(false)
-        glassOsStatusPill.addView(ImageView(this).apply {
-            setImageDrawable(TvVectorDrawable(TvIconKind.BLUETOOTH, if (btOn) Color.WHITE else 0x88CBD5E1.toInt()))
-            layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(8) }
+        glassOsStatusRow.addView(ImageView(this).apply {
+            setImageDrawable(TvVectorDrawable(TvIconKind.BLUETOOTH, if (btOn) tokens.primaryTextColor else 0x88CBD5E1.toInt()))
+            layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(9) }
         })
         val cachedWeather = prefs.getCachedWeatherSummary()
         if (prefs.showWeatherSection() && cachedWeather.isNotBlank()) {
             val shortTemp = cachedWeather.substringBefore(" ")
-            glassOsStatusPill.addView(TextView(this).apply {
+            glassOsStatusRow.addView(TextView(this).apply {
                 text = shortTemp
                 textSize = 12f
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setTextColor(0xE6F8FAFC.toInt())
-                setPadding(0, 0, dp(8), 0)
+                setTextColor(tokens.primaryTextColor)
+                setPadding(0, 0, dp(9), 0)
             })
         }
         val clockMode = prefs.getClockFormatMode()
-        glassOsStatusPill.addView(TextClock(this).apply {
+        glassOsStatusRow.addView(TextClock(this).apply {
             format12Hour = if (clockMode == "24H") "HH:mm" else "h:mm a"
             format24Hour = if (clockMode == "12H") "h:mm a" else "HH:mm"
-            textSize = 12.5f
+            textSize = 13f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(tokens.primaryTextColor)
         })
     }
 
     private fun rebuildGlassOsLeftRail() {
         val d = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * d).toInt()
-        glassOsRail.removeAllViews()
-        glassOsRail.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(26).toFloat()
-            setColor(Color.argb(96, 52, 62, 82))
-            setStroke((1f * d).toInt().coerceAtLeast(1), Color.argb(92, 255, 255, 255))
-        }
+        glassOsRailCol.removeAllViews()
         val railItems = listOf(
             Triple(TvIconKind.HOME, selectedNavSection == "HOME") {
                 selectedNavSection = "HOME"
@@ -1300,22 +1316,23 @@ class HomeActivity : AppCompatActivity() {
         railItems.forEachIndexed { idx, (icon, active, cb) ->
             val restBg = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(if (active) Color.argb(120, 255, 255, 255) else Color.TRANSPARENT)
+                setColor(if (active) ColorUtils.setAlphaComponent(tokens.accentColor, 200) else Color.TRANSPARENT)
+                if (active) setStroke((1f * d).toInt().coerceAtLeast(1), Color.argb(165, 255, 255, 255))
             }
             val focusBg = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(ColorUtils.setAlphaComponent(tokens.accentColor, 200))
-                setStroke((1.5f * d).toInt().coerceAtLeast(1), Color.WHITE)
+                setColor(ColorUtils.setAlphaComponent(tokens.accentColor, 235))
+                setStroke((1.8f * d).toInt().coerceAtLeast(2), Color.WHITE)
             }
             val btn = FrameLayout(this).apply {
                 isFocusable = true
                 isClickable = true
                 background = restBg
-                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply {
                     if (idx < railItems.lastIndex) bottomMargin = dp(8)
                 }
                 addView(ImageView(this@HomeActivity).apply {
-                    setImageDrawable(TvVectorDrawable(icon, if (active) Color.WHITE else 0xCCF8FAFC.toInt()))
+                    setImageDrawable(TvVectorDrawable(icon, if (active) Color.WHITE else 0xDDF8FAFC.toInt()))
                     layoutParams = FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
                 })
                 setOnFocusChangeListener { v, hasFocus ->
@@ -1324,7 +1341,7 @@ class HomeActivity : AppCompatActivity() {
                 }
                 setOnClickListener { cb() }
             }
-            glassOsRail.addView(btn)
+            glassOsRailCol.addView(btn)
         }
     }
 
@@ -1563,6 +1580,7 @@ class HomeActivity : AppCompatActivity() {
             GlassOsControlCenter.show(
                 activity = this,
                 rootFrame = rootFrame,
+                contentLayer = contentLayer,
                 prefs = prefs,
                 tokens = tokens,
                 lowRam = lowRamPolicy.enabled,

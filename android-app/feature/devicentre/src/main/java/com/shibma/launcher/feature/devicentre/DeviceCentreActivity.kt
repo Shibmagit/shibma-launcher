@@ -177,7 +177,8 @@ class DeviceCentreActivity : AppCompatActivity() {
             appendLine("TV / HDMI Inputs: ${tvInputs.size}${if (tvInputs.isNotEmpty()) " (${tvInputs.take(4).joinToString { it.label }})" else ""}")
             appendLine(String.format(Locale.US, "Internal Storage: %.2f GB free / %.2f GB total", telemetry.storageFreeGb, telemetry.storageTotalGb))
             appendLine("USB Volumes: $usbSummary")
-            appendLine("Network: ${telemetry.networkSummary} • IP: ${telemetry.localIpAddress} • Up ${telemetry.uptimeMinutes}m")
+            val ipText = if (ShibmaPrefs(this@DeviceCentreActivity).isHideIpEnabled()) "Hidden" else telemetry.localIpAddress
+            appendLine("Network: ${telemetry.networkSummary} • IP: $ipText • Up ${telemetry.uptimeMinutes}m")
             appendLine("ADB Debugging: ${if (telemetry.adbDebuggingEnabled) "ON" else "OFF"} (Standard read)")
             appendLine("Shibma Build: v$appVer • Cert SHA-256: $certFp…")
             appendLine("OEM Launchers: ${otherHomes.joinToString { it.packageName }.ifBlank { "None" }}")
