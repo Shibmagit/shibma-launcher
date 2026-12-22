@@ -455,6 +455,14 @@ class HomeActivity : AppCompatActivity() {
         if (safeModeActive) {
             cfg = cfg.copy(shader = cfg.shader.copy(theme = ShaderTheme.OFF), reduceMotion = true)
         }
+        // Always greet with a rich scenic photo instead of a flat/bland gradient when Glass OS Mode is on
+        if (prefs.isGlassOsModeEnabled() &&
+            !cfg.wallpaperStyle.isStockPhoto &&
+            cfg.wallpaperStyle != WallpaperStyle.CUSTOM_IMAGE &&
+            cfg.shader.theme == ShaderTheme.OFF
+        ) {
+            cfg = cfg.copy(wallpaperStyle = WallpaperStyle.PHOTO_ALPINE_LAKE, backgroundDimAlpha = cfg.backgroundDimAlpha.coerceAtMost(0.28f))
+        }
 
         decodedWallpaper = WallpaperDecoder.decodeForTheme(
             context = this,
@@ -1198,6 +1206,9 @@ class HomeActivity : AppCompatActivity() {
                 launchVoiceSearch()
             })
         }
+        rightUtilsRow.addView(TvGlassUi.makeIconPill(this, "", TvIconKind.SCREENSAVER, tokens, lowRamPolicy.enabled) {
+            TvTransitions.startActivitySmooth(this, Intent(this, ScreensaverActivity::class.java))
+        })
         rightUtilsRow.addView(TvGlassUi.makeIconPill(this, "", TvIconKind.INPUTS, tokens, lowRamPolicy.enabled) {
             showInputsDrawer()
         })
@@ -1306,6 +1317,9 @@ class HomeActivity : AppCompatActivity() {
                 rebuildGlassOsLeftRail()
             },
             Triple(TvIconKind.LIVE_TV, false) { launchLiveTv() },
+            Triple(TvIconKind.SCREENSAVER, false) {
+                TvTransitions.startActivitySmooth(this, Intent(this, ScreensaverActivity::class.java))
+            },
             Triple(TvIconKind.SEARCH, false) { showSearchOverlay() },
             Triple(TvIconKind.STUDIO, false) {
                 launchWithPinIfNeeded { TvTransitions.startActivitySmooth(this, Intent(this, ThemeStudioActivity::class.java)) }

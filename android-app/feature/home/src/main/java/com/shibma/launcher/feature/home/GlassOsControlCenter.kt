@@ -194,10 +194,10 @@ object GlassOsControlCenter {
         }
         leftPane.addView(TextView(activity).apply {
             text = "CONTROL CENTER"
-            textSize = 11.5f
-            letterSpacing = 0.18f
+            textSize = 12f
+            letterSpacing = 0.16f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(0xC2DBEAFE.toInt())
+            setTextColor(0xD8DBEAFE.toInt())
             setPadding(0, 0, 0, dp(8))
         })
 
@@ -205,29 +205,29 @@ object GlassOsControlCenter {
         leftPane.addView(TextClock(activity).apply {
             format12Hour = if (clockFmt == "24H") "HH:mm" else "h:mm a"
             format24Hour = if (clockFmt == "12H") "h:mm a" else "HH:mm"
-            textSize = 50f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            textSize = 54f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
-            setShadowLayer(10f, 0f, 4f, Color.argb(110, 0, 0, 0))
         })
         leftPane.addView(TextClock(activity).apply {
             format12Hour = "EEEE, d MMMM"
             format24Hour = "EEEE, d MMMM"
-            textSize = 16f
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            setTextColor(0xE6E2E8F0.toInt())
+            textSize = 17f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(0xF0E2E8F0.toInt())
             setPadding(0, dp(2), 0, dp(8))
         })
         val statusLineView = TextView(activity).apply {
             text = formatStatusLine()
-            textSize = 12f
-            setTextColor(0xB3CBD5E1.toInt())
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(0xCCD5E1F2.toInt())
             setPadding(0, 0, 0, dp(22))
         }
         leftPane.addView(statusLineView)
 
         val np = ShibmaNowPlayingService.readCurrentMedia(activity)
-        val mediaCard = makeGlassBentoCard(activity, glassTokens, lowRam, cornerDp = 22f, bodyAlpha = 104, scale = 1.025f) {
+        val mediaCard = makeGlassBentoCard(activity, glassTokens, lowRam, cornerDp = 22f, bodyAlpha = 114, scale = 1.018f) {
             if (np != null && np.title.isNotBlank()) {
                 ShibmaNowPlayingService.togglePlayPause(activity)
             } else if (spotlightApp != null) {
@@ -280,14 +280,14 @@ object GlassOsControlCenter {
             } else {
                 "QUICK LAUNCH"
             }
-            textSize = 9.5f
+            textSize = 11f
             letterSpacing = 0.14f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(0xB8E2E8F0.toInt())
+            setTextColor(0xD8E2E8F0.toInt())
         })
         mediaTextCol.addView(TextView(activity).apply {
             text = np?.title?.takeIf { it.isNotBlank() } ?: spotlightApp?.label ?: "Shibma Launcher"
-            textSize = 15.5f
+            textSize = 17f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
             maxLines = 1
@@ -300,8 +300,8 @@ object GlassOsControlCenter {
                 spotlightApp != null -> "v${spotlightApp.versionName.ifBlank { "?" }} · OK to open"
                 else -> "Press OK to explore your apps"
             }
-            textSize = 11.5f
-            setTextColor(0xC2CBD5E1.toInt())
+            textSize = 13f
+            setTextColor(0xDCF0F4FA.toInt())
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
@@ -408,7 +408,7 @@ object GlassOsControlCenter {
 
         // Tall Vertical Volume Capsule (hardware-clipped inside rounded glass pill!)
         val volBarView = VerticalVolumeBarView(activity, audio, glassTokens.accentColor)
-        val volCard = makeGlassBentoCard(activity, glassTokens, lowRam, cornerDp = 24f, bodyAlpha = 92, scale = 1.03f) {
+        val volCard = makeGlassBentoCard(activity, glassTokens, lowRam, cornerDp = 24f, bodyAlpha = 104, scale = 1.02f) {
             audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0)
             volBarView.refresh()
         }.apply {
@@ -459,7 +459,7 @@ object GlassOsControlCenter {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val isNight = hour < 6 || hour >= 19
         lateinit var skyModeLabel: TextView
-        val skyCard = makeGlassBentoCard(activity, glassTokens, lowRam, cornerDp = 24f, bodyAlpha = 92, scale = 1.03f) {
+        val skyCard = makeGlassBentoCard(activity, glassTokens, lowRam, cornerDp = 24f, bodyAlpha = 104, scale = 1.02f) {
             val cur = prefs.getThemeConfig()
             val nextDark = !cur.isDark
             prefs.saveThemeConfig(cur.copy(isDark = nextDark))
@@ -472,31 +472,32 @@ object GlassOsControlCenter {
         }
         val skyCol = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         skyCol.addView(TextView(activity).apply {
             text = if (isNight) "NIGHT SKY" else "DAY SKY"
-            textSize = 9.5f
+            textSize = 11f
             letterSpacing = 0.12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(0xB8E2E8F0.toInt())
+            setTextColor(0xDCE2E8F0.toInt())
         })
         skyCol.addView(ImageView(activity).apply {
-            setImageDrawable(TvVectorDrawable(TvIconKind.SUN_MOON, 0xFFE2E8F0.toInt()))
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { topMargin = dp(12) }
+            setImageDrawable(TvVectorDrawable(TvIconKind.SUN_MOON, Color.WHITE))
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { topMargin = dp(18) }
         })
         skyCol.addView(View(activity).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 1f) })
         skyModeLabel = TextView(activity).apply {
             text = if (tokens.isDark) "Dark Glass" else "Daylight"
-            textSize = 11.5f
-            setTextColor(0xC2CBD5E1.toInt())
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
         }
         skyCol.addView(skyModeLabel)
         skyCol.addView(TextView(activity).apply {
             text = if (prefs.isDayNightScheduleEnabled()) "Auto ON" else "Tap to toggle"
-            textSize = 13f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            textSize = 12f
+            setTextColor(0xCCE2E8F0.toInt())
         })
         skyCard.addView(skyCol)
         topBlock.addView(skyCard)
@@ -528,10 +529,11 @@ object GlassOsControlCenter {
         }
         inputsCol.addView(TextView(activity).apply {
             text = "INPUTS"
-            textSize = 9.5f
+            textSize = 11f
             letterSpacing = 0.12f
+            gravity = Gravity.CENTER_HORIZONTAL
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(0xB8E2E8F0.toInt())
+            setTextColor(0xDCE2E8F0.toInt())
             setPadding(0, 0, 0, dp(6))
         })
         val inputsChips = LinearLayout(activity).apply {
@@ -541,7 +543,7 @@ object GlassOsControlCenter {
         listOf("Live TV", "HDMI 1", "AV").forEachIndexed { idx, label ->
             inputsChips.addView(TextView(activity).apply {
                 text = label
-                textSize = 11.5f
+                textSize = 13f
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
@@ -612,9 +614,9 @@ object GlassOsControlCenter {
         ramCol.addView(ramRing, LinearLayout.LayoutParams(dp(42), dp(42)).apply { bottomMargin = dp(4) })
         ramLabel = TextView(activity).apply {
             text = "${memInitial.availableRamMb} MB free"
-            textSize = 11f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(0xE6F8FAFC.toInt())
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
         }
         ramCol.addView(ramLabel)
         ramTile.addView(ramCol)
@@ -622,7 +624,7 @@ object GlassOsControlCenter {
 
         val upMin = SystemClock.elapsedRealtime() / 60_000L
         val upText = if (upMin >= 60) "${upMin / 60}h" else "${upMin}m"
-        val upTile = makeGlassBentoCard(activity, glassTokens, lowRam, cornerDp = 20f, bodyAlpha = 92, scale = 1.035f) {
+        val upTile = makeGlassBentoCard(activity, glassTokens, lowRam, cornerDp = 20f, bodyAlpha = 104, scale = 1.02f) {
             close()
             TvTransitions.startActivitySmooth(activity, Intent(activity, DeviceCentreActivity::class.java))
         }.apply {
@@ -635,14 +637,15 @@ object GlassOsControlCenter {
                 layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 addView(TextView(activity).apply {
                     text = upText
-                    textSize = 23f
-                    typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                    textSize = 26f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                     setTextColor(Color.WHITE)
                 })
                 addView(TextView(activity).apply {
                     text = "uptime"
-                    textSize = 11f
-                    setTextColor(0xC2CBD5E1.toInt())
+                    textSize = 12.5f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    setTextColor(0xDCE2E8F0.toInt())
                 })
             }
         )
@@ -688,15 +691,15 @@ object GlassOsControlCenter {
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
         lateinit var ipPillLabel: TextView
-        val hideIpPill = makeGlassBentoCard(activity, glassTokens, lowRam, cornerDp = 18f, bodyAlpha = 88, scale = 1.04f) {
+        val hideIpPill = makeGlassBentoCard(activity, glassTokens, lowRam, cornerDp = 19f, bodyAlpha = 104, scale = 1.02f) {
             val next = !prefs.isHideIpEnabled()
             prefs.setHideIpEnabled(next)
             statusLineView.text = formatStatusLine()
             ipPillLabel.text = if (next) "Show IP" else "Hide IP"
             Toast.makeText(activity, if (next) "IP address hidden" else "IP address visible", Toast.LENGTH_SHORT).show()
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)).apply { marginEnd = dp(8) }
-            setPadding(dp(12), 0, dp(12), 0)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) }
+            setPadding(dp(14), 0, dp(14), 0)
         }
         val ipRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -704,12 +707,12 @@ object GlassOsControlCenter {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER)
         }
         ipRow.addView(ImageView(activity).apply {
-            setImageDrawable(TvVectorDrawable(TvIconKind.LOCK, 0xE6F8FAFC.toInt()))
-            layoutParams = LinearLayout.LayoutParams(dp(13), dp(13)).apply { marginEnd = dp(6) }
+            setImageDrawable(TvVectorDrawable(TvIconKind.LOCK, Color.WHITE))
+            layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(6) }
         })
         ipPillLabel = TextView(activity).apply {
             text = if (prefs.isHideIpEnabled()) "Show IP" else "Hide IP"
-            textSize = 11.5f
+            textSize = 13f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
         }
@@ -718,6 +721,7 @@ object GlassOsControlCenter {
         utilRow.addView(hideIpPill)
 
         val actions = listOf(
+            Triple("Ambient", TvIconKind.SCREENSAVER) { close(); TvTransitions.startActivitySmooth(activity, Intent(activity, ScreensaverActivity::class.java)) },
             Triple("Live TV", TvIconKind.LIVE_TV) { close(); onLaunchLiveTv() },
             Triple("Studio", TvIconKind.STUDIO) { close(); onWithPin { TvTransitions.startActivitySmooth(activity, Intent(activity, ThemeStudioActivity::class.java)) } },
             Triple("Apps", TvIconKind.APPS_GRID) { close(); onWithPin { TvTransitions.startActivitySmooth(activity, Intent(activity, AppManagerActivity::class.java)) } },
@@ -730,12 +734,12 @@ object GlassOsControlCenter {
             Triple("Close", TvIconKind.CHEVRON_RIGHT) { close() }
         )
         actions.forEach { (label, icon, cb) ->
-            val pill = makeGlassBentoCard(activity, glassTokens, lowRam, cornerDp = 18f, bodyAlpha = 84, scale = 1.04f) { cb() }.apply {
+            val pill = makeGlassBentoCard(activity, glassTokens, lowRam, cornerDp = 19f, bodyAlpha = 100, scale = 1.02f) { cb() }.apply {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                    dp(34)
+                    dp(38)
                 ).apply { marginEnd = dp(8) }
-                setPadding(dp(12), 0, dp(12), 0)
+                setPadding(dp(14), 0, dp(14), 0)
             }
             pill.addView(
                 LinearLayout(activity).apply {
@@ -743,12 +747,12 @@ object GlassOsControlCenter {
                     gravity = Gravity.CENTER_VERTICAL
                     layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER)
                     addView(ImageView(activity).apply {
-                        setImageDrawable(TvVectorDrawable(icon, 0xE6F8FAFC.toInt()))
-                        layoutParams = LinearLayout.LayoutParams(dp(13), dp(13)).apply { marginEnd = dp(6) }
+                        setImageDrawable(TvVectorDrawable(icon, Color.WHITE))
+                        layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(6) }
                     })
                     addView(TextView(activity).apply {
                         text = label
-                        textSize = 11.5f
+                        textSize = 13f
                         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                         setTextColor(Color.WHITE)
                     })
@@ -806,8 +810,8 @@ object GlassOsControlCenter {
             tokens = tokens,
             lowRam = lowRam,
             cornerDp = 22f,
-            bodyAlpha = if (active) 118 else 90,
-            scale = 1.04f,
+            bodyAlpha = if (active) 128 else 104,
+            scale = 1.022f,
             highlightColor = if (active) tokens.accentColor else null,
             onClick = onClick
         ).apply {
@@ -825,23 +829,24 @@ object GlassOsControlCenter {
                             if (active) {
                                 intArrayOf(tokens.accentColor, ColorUtils.blendARGB(tokens.accentColor, Color.BLACK, 0.22f))
                             } else {
-                                intArrayOf(Color.argb(92, 255, 255, 255), Color.argb(40, 255, 255, 255))
+                                intArrayOf(Color.argb(104, 255, 255, 255), Color.argb(46, 255, 255, 255))
                             }
                         ).apply {
                             shape = GradientDrawable.OVAL
-                            setStroke((1f * d).toInt().coerceAtLeast(1), Color.argb(if (active) 160 else 86, 255, 255, 255))
+                            setStroke((1f * d).toInt().coerceAtLeast(1), Color.argb(if (active) 175 else 98, 255, 255, 255))
                         }
-                        layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { bottomMargin = dp(6) }
+                        layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { bottomMargin = dp(7) }
                         addView(ImageView(context).apply {
                             setImageDrawable(TvVectorDrawable(icon, Color.WHITE))
-                            layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+                            layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
                         })
                     })
                     addView(TextView(context).apply {
                         text = label
-                        textSize = 11.5f
-                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                        setTextColor(0xF5F8FAFC.toInt())
+                        textSize = 13.5f
+                        gravity = Gravity.CENTER
+                        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                        setTextColor(Color.WHITE)
                         maxLines = 1
                     })
                 }
@@ -859,7 +864,7 @@ object GlassOsControlCenter {
     ): LiquidGlassCardView {
         val d = context.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * d).toInt()
-        return makeGlassBentoCard(context, tokens, lowRam, cornerDp = 20f, bodyAlpha = 92, scale = 1.035f, onClick = onClick).apply {
+        return makeGlassBentoCard(context, tokens, lowRam, cornerDp = 20f, bodyAlpha = 104, scale = 1.022f, onClick = onClick).apply {
             addView(
                 LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
@@ -869,14 +874,15 @@ object GlassOsControlCenter {
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     addView(ImageView(context).apply {
-                        setImageDrawable(TvVectorDrawable(icon, 0xF5F8FAFC.toInt()))
-                        layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { bottomMargin = dp(6) }
+                        setImageDrawable(TvVectorDrawable(icon, Color.WHITE))
+                        layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { bottomMargin = dp(6) }
                     })
                     addView(TextView(context).apply {
                         text = label
-                        textSize = 12f
-                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                        setTextColor(0xF5F8FAFC.toInt())
+                        textSize = 14f
+                        gravity = Gravity.CENTER
+                        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                        setTextColor(Color.WHITE)
                         maxLines = 1
                     })
                 }

@@ -167,7 +167,7 @@ object TvGlassUi {
         }
         textCol.addView(TextView(context).apply {
             text = title
-            textSize = 14.5f
+            textSize = 15.5f
             typeface = Typeface.create(tokens.fontTypeface, Typeface.BOLD)
             setTextColor(tokens.primaryTextColor)
         })

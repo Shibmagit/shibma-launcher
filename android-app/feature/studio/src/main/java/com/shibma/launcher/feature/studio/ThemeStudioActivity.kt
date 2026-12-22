@@ -424,9 +424,23 @@ class ThemeStudioActivity : AppCompatActivity() {
             ) { enabled ->
                 prefs.setGlassOsModeEnabled(enabled)
                 updateThemeConfig { cur ->
-                    if (enabled) cur.copy(preset = ThemePreset.FROST_GLASS_OS)
-                    else if (cur.preset == ThemePreset.FROST_GLASS_OS) cur.copy(preset = ThemePreset.SHIBMA_LIQUID_GLASS)
-                    else cur
+                    if (enabled) {
+                        val nextWp = if (cur.wallpaperStyle.isStockPhoto || cur.wallpaperStyle == WallpaperStyle.CUSTOM_IMAGE) {
+                            cur.wallpaperStyle
+                        } else {
+                            WallpaperStyle.PHOTO_ALPINE_LAKE
+                        }
+                        cur.copy(
+                            preset = ThemePreset.FROST_GLASS_OS,
+                            wallpaperStyle = nextWp,
+                            backgroundDimAlpha = cur.backgroundDimAlpha.coerceAtMost(0.28f),
+                            shader = cur.shader.copy(theme = ShaderTheme.OFF)
+                        )
+                    } else if (cur.preset == ThemePreset.FROST_GLASS_OS) {
+                        cur.copy(preset = ThemePreset.SHIBMA_LIQUID_GLASS)
+                    } else {
+                        cur
+                    }
                 }
                 rebuildAll()
             }
@@ -444,8 +458,20 @@ class ThemeStudioActivity : AppCompatActivity() {
                     tokens = tokens,
                     lowRam = lowRam
                 ) {
-                    prefs.setGlassOsModeEnabled(preset == ThemePreset.FROST_GLASS_OS)
-                    updateThemeConfig { it.copy(preset = preset) }
+                    val isGlassOs = preset == ThemePreset.FROST_GLASS_OS
+                    prefs.setGlassOsModeEnabled(isGlassOs)
+                    updateThemeConfig { cur ->
+                        if (isGlassOs && !cur.wallpaperStyle.isStockPhoto && cur.wallpaperStyle != WallpaperStyle.CUSTOM_IMAGE) {
+                            cur.copy(
+                                preset = preset,
+                                wallpaperStyle = WallpaperStyle.PHOTO_ALPINE_LAKE,
+                                backgroundDimAlpha = cur.backgroundDimAlpha.coerceAtMost(0.28f),
+                                shader = cur.shader.copy(theme = ShaderTheme.OFF)
+                            )
+                        } else {
+                            cur.copy(preset = preset)
+                        }
+                    }
                     rebuildAll()
                 }
             )

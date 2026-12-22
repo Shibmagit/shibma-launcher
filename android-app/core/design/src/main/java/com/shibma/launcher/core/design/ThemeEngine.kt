@@ -113,9 +113,9 @@ data class ThemeConfig(
     @ColorInt val customAccentColor: Int? = null,
     val iconShape: IconShapePreset = IconShapePreset.SQUIRCLE,
     val fontChoice: FontChoice = FontChoice.DEFAULT_SANS,
-    val wallpaperStyle: WallpaperStyle = WallpaperStyle.ALPINE_TWILIGHT,
+    val wallpaperStyle: WallpaperStyle = WallpaperStyle.PHOTO_ALPINE_LAKE,
     val customWallpaperUri: String? = null,
-    val backgroundDimAlpha: Float = 0.35f,
+    val backgroundDimAlpha: Float = 0.24f,
     val animationSpeed: Float = 1.0f,
     val focusBorderWidthDp: Float = 2.4f,
     val reduceMotion: Boolean = false,
@@ -167,7 +167,7 @@ data class ThemeConfig(
             val preset = enumOrDefault(root.optString("preset"), ThemePreset.SHIBMA_LIQUID_GLASS)
             val shape = enumOrDefault(root.optString("iconShape"), IconShapePreset.ROUNDED)
             val font = enumOrDefault(root.optString("fontChoice"), FontChoice.DEFAULT_SANS)
-            val wp = enumOrDefault(root.optString("wallpaperStyle"), WallpaperStyle.AMBIENT_ORBS)
+            val wp = enumOrDefault(root.optString("wallpaperStyle"), WallpaperStyle.PHOTO_ALPINE_LAKE)
             val accent = if (root.has("customAccentColor") && !root.isNull("customAccentColor")) {
                 root.getInt("customAccentColor")
             } else {
@@ -201,7 +201,7 @@ data class ThemeConfig(
                 fontChoice = font,
                 wallpaperStyle = wp,
                 customWallpaperUri = root.optString("customWallpaperUri", "").ifBlank { null },
-                backgroundDimAlpha = root.optDouble("backgroundDimAlpha", 0.35).toFloat().coerceIn(0f, 0.85f),
+                backgroundDimAlpha = root.optDouble("backgroundDimAlpha", 0.24).toFloat().coerceIn(0f, 0.85f),
                 animationSpeed = root.optDouble("animationSpeed", 1.0).toFloat().coerceIn(0f, 2f),
                 focusBorderWidthDp = root.optDouble("focusBorderWidthDp", 2.4).toFloat().coerceIn(1f, 4.5f),
                 reduceMotion = root.optBoolean("reduceMotion", false),
