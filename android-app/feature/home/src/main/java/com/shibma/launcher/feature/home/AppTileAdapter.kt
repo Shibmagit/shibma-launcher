@@ -55,6 +55,7 @@ class AppTileAdapter(
 
     private var items: List<AppEntry> = emptyList()
     private var draggedPackage: String? = null
+    private var glassOsStyle: Boolean = false
     private val iconExecutor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -76,13 +77,15 @@ class AppTileAdapter(
         isLowRam: Boolean,
         newIconSizeMode: IconSizeMode,
         newLockedPackages: Set<String>,
-        newPinnedPackages: Set<String> = pinnedPackages
+        newPinnedPackages: Set<String> = pinnedPackages,
+        useGlassOsStyle: Boolean = glassOsStyle
     ) {
         tokens = newTokens
         lowRamMode = isLowRam
         iconSizeMode = newIconSizeMode
         lockedPackages = newLockedPackages
         pinnedPackages = newPinnedPackages
+        glassOsStyle = useGlassOsStyle
         notifyDataSetChanged()
     }
 
@@ -215,7 +218,7 @@ class AppTileAdapter(
         holder.labelView.typeface = Typeface.create(tokens.fontTypeface, Typeface.NORMAL)
         holder.labelView.text = app.label
         holder.labelView.setTextColor(tokens.primaryTextColor)
-        holder.labelView.alpha = 0.80f
+        holder.labelView.alpha = if (glassOsStyle) 0f else 0.80f
 
         val isLocked = app.packageName in lockedPackages
         val isPinned = app.packageName in pinnedPackages
@@ -239,7 +242,7 @@ class AppTileAdapter(
             true
         }
         val onHighlightChanged: (Boolean) -> Unit = { highlighted ->
-            holder.labelView.alpha = if (highlighted) 1.0f else 0.80f
+            holder.labelView.alpha = if (highlighted) 1.0f else if (glassOsStyle) 0f else 0.80f
             holder.labelView.typeface = Typeface.create(tokens.fontTypeface, if (highlighted) Typeface.BOLD else Typeface.NORMAL)
             if (!tokens.reduceMotion && tokens.animationSpeed > 0f) {
                 holder.labelView.animate()
@@ -310,6 +313,17 @@ class AppTileAdapter(
     }
 
     private fun applyBrandMesh(holder: TileViewHolder, @ColorInt brand: Int) {
+        if (glassOsStyle) {
+            val pastel = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF94A3B8.toInt() else 0xFFFFFFFF.toInt(), 0.56f)
+            val baseA = ColorUtils.setAlphaComponent(pastel, if (tokens.isDark) 138 else 188)
+            val baseB = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(pastel, 0xFF334155.toInt(), 0.30f), if (tokens.isDark) 148 else 196)
+            holder.meshBackdropView.background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(baseA, baseB)
+            )
+            holder.iconHaloDisc.background = null
+            return
+        }
         val topLeft = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF202A42.toInt() else 0xFFEAF0F7.toInt(), 0.36f)
         val bottomRight = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF0A0E1A.toInt() else 0xFFCBD5E1.toInt(), 0.68f)
         holder.meshBackdropView.background = GradientDrawable(

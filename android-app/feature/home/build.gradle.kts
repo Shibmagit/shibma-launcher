@@ -25,7 +25,6 @@ dependencies {
     implementation(project(":core:design"))
     implementation(project(":core:system"))
     implementation(project(":feature:studio"))
-    implementation(project(":feature:store"))
     implementation(project(":feature:devicentre"))
     implementation(project(":feature:remote"))
     implementation("androidx.core:core-ktx:1.13.1")

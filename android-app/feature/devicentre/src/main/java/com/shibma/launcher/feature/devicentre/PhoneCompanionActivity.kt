@@ -26,7 +26,7 @@ import com.shibma.launcher.core.system.BackupRestoreManager
 import com.shibma.launcher.core.system.DeviceInfoProvider
 import com.shibma.launcher.core.system.LowRamMonitor
 import com.shibma.launcher.core.system.ShibmaPrefs
-import com.shibma.launcher.feature.store.ApkVerificationAndInstaller
+import com.shibma.launcher.core.system.ApkVerificationAndInstaller
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File

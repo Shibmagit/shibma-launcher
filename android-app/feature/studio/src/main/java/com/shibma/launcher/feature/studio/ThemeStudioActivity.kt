@@ -411,6 +411,27 @@ class ThemeStudioActivity : AppCompatActivity() {
     }
 
     private fun buildAppearanceSection() {
+        addHeading("Optional Glass OS Mode")
+        sectionContainer.addView(
+            TvGlassUi.makeToggleRow(
+                context = this,
+                title = "Glass OS Mode (Optional Layout + Theme)",
+                subtitle = "Enables left vertical icon rail, top-right status pill, Now Playing dock & full-screen bento Control Center",
+                initialChecked = prefs.isGlassOsModeEnabled(),
+                tokens = tokens,
+                lowRam = lowRam,
+                iconKind = TvIconKind.CONTROL_CENTER
+            ) { enabled ->
+                prefs.setGlassOsModeEnabled(enabled)
+                updateThemeConfig { cur ->
+                    if (enabled) cur.copy(preset = ThemePreset.FROST_GLASS_OS)
+                    else if (cur.preset == ThemePreset.FROST_GLASS_OS) cur.copy(preset = ThemePreset.SHIBMA_LIQUID_GLASS)
+                    else cur
+                }
+                rebuildAll()
+            }
+        )
+
         addHeading("Built-in Theme Presets")
         ThemePreset.entries.forEach { preset ->
             sectionContainer.addView(
@@ -418,11 +439,12 @@ class ThemeStudioActivity : AppCompatActivity() {
                     context = this,
                     title = preset.displayName,
                     subtitle = preset.subtitle,
-                    iconKind = TvIconKind.STUDIO,
+                    iconKind = if (preset == ThemePreset.FROST_GLASS_OS) TvIconKind.CONTROL_CENTER else TvIconKind.STUDIO,
                     selected = themeConfig.preset == preset,
                     tokens = tokens,
                     lowRam = lowRam
                 ) {
+                    prefs.setGlassOsModeEnabled(preset == ThemePreset.FROST_GLASS_OS)
                     updateThemeConfig { it.copy(preset = preset) }
                     rebuildAll()
                 }

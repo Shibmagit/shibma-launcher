@@ -38,7 +38,7 @@ import androidx.annotation.ColorInt
 
 /**
  * Reusable Apple tvOS / Liquid Glass TV controls shared across Home, Theme Studio,
- * Shibma Store, Device Centre, File Manager & Remote Settings.
+ * Device Centre, File Manager & Remote Settings.
  */
 object TvGlassUi {
 

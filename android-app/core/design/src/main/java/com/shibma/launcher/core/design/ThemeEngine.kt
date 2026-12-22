@@ -23,6 +23,7 @@ enum class GlassProfile {
 
 enum class ThemePreset(val displayName: String, val subtitle: String) {
     SHIBMA_LIQUID_GLASS("Shibma Liquid Glass", "Translucent optical panels & prismatic edge dispersion"),
+    FROST_GLASS_OS("Glass OS", "Optional floating left rail, status pill, Now Playing dock & bento Control Center"),
     AURORA_GLASS("Aurora Glass", "Emerald & violet glacial glass tuned for live northern shaders"),
     CINEMA_AMBER("Cinema Amber", "Warm theatre gold & deep espresso glass for evening movies"),
     FROSTED_OBSIDIAN("Frosted Obsidian", "High-contrast smoked slate glass with crisp silver optics"),
@@ -365,6 +366,35 @@ object ThemeEngine {
                 tilt3DEnabled = config.tilt3DEnabled && !lowRamMode
             )
 
+            ThemePreset.FROST_GLASS_OS -> ThemeTokens(
+                preset = config.preset,
+                isDark = config.isDark,
+                backgroundColor = if (config.isDark) 0xFF0A1426.toInt() else 0xFFE6EEF9.toInt(),
+                surfaceColor = if (config.isDark) 0x622B3648 else 0xC4FFFFFF.toInt(),
+                focusedSurfaceColor = if (config.isDark) 0xB846546C.toInt() else 0xF5FFFFFF.toInt(),
+                accentColor = config.customAccentColor ?: 0xFF2F8CFF.toInt(),
+                secondaryAccentColor = 0xFF60A5FA.toInt(),
+                primaryTextColor = if (config.isDark) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt(),
+                secondaryTextColor = if (config.isDark) 0xFFD0DAE8.toInt() else 0xFF475569.toInt(),
+                cornerRadiusDp = config.iconShape.cornerDp.coerceAtLeast(18f),
+                focusBorderWidthDp = config.focusBorderWidthDp,
+                fontChoice = config.fontChoice,
+                wallpaperStyle = config.wallpaperStyle,
+                customWallpaperUri = config.customWallpaperUri,
+                backgroundDimAlpha = config.backgroundDimAlpha,
+                animationSpeed = resolvedAnimSpeed,
+                reduceMotion = config.reduceMotion,
+                parallaxTilt = enableParallax,
+                lowRamMode = lowRamMode,
+                glass = effectiveGlass.copy(
+                    transparency = effectiveGlass.transparency.coerceIn(0.32f, 0.65f),
+                    chromaticDispersion = (effectiveGlass.chromaticDispersion * 0.45f),
+                    edgeBrightness = effectiveGlass.edgeBrightness.coerceAtLeast(0.85f)
+                ),
+                shader = config.shader,
+                tilt3DEnabled = config.tilt3DEnabled && !lowRamMode
+            )
+
             ThemePreset.AURORA_GLASS -> ThemeTokens(
                 preset = config.preset,
                 isDark = config.isDark,
@@ -581,6 +611,7 @@ object ThemeEngine {
 
     private fun defaultAccentFor(preset: ThemePreset): Int = when (preset) {
         ThemePreset.SHIBMA_LIQUID_GLASS -> 0xFF38BDF8.toInt()
+        ThemePreset.FROST_GLASS_OS -> 0xFF2F8CFF.toInt()
         ThemePreset.AURORA_GLASS -> 0xFF10B981.toInt()
         ThemePreset.CINEMA_AMBER -> 0xFFF59E0B.toInt()
         ThemePreset.FROSTED_OBSIDIAN -> 0xFFE2E8F0.toInt()

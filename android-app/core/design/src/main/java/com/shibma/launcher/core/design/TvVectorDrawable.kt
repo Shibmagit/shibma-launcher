@@ -14,7 +14,6 @@ enum class TvIconKind {
     SEARCH,
     SORT,
     STUDIO,
-    STORE,
     QUICK_SETTINGS,
     DEVICE,
     APPS_GRID,
@@ -119,13 +118,6 @@ class TvVectorDrawable(
                 canvas.drawCircle(x(0.36f), y(0.40f), s * 0.07f, fillPaint)
                 canvas.drawCircle(x(0.58f), y(0.34f), s * 0.07f, fillPaint)
                 canvas.drawCircle(x(0.64f), y(0.56f), s * 0.07f, fillPaint)
-            }
-
-            TvIconKind.STORE -> {
-                rect.set(x(0.18f), y(0.32f), x(0.82f), y(0.86f))
-                canvas.drawRoundRect(rect, s * 0.1f, s * 0.1f, strokePaint)
-                rect.set(x(0.34f), y(0.14f), x(0.66f), y(0.46f))
-                canvas.drawArc(rect, 180f, 180f, false, strokePaint)
             }
 
             TvIconKind.QUICK_SETTINGS -> {

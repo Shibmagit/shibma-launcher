@@ -24,7 +24,7 @@ import com.shibma.launcher.core.system.SelfUpdateChecker
 import com.shibma.launcher.core.system.ShibmaPrefs
 import com.shibma.launcher.core.system.StockLauncherGuard
 import com.shibma.launcher.feature.remote.InputSettingsActivity
-import com.shibma.launcher.feature.store.LauncherUpdateFlow
+import com.shibma.launcher.core.system.LauncherUpdateFlow
 import java.net.InetAddress
 import java.util.Locale
 import java.util.concurrent.Executors

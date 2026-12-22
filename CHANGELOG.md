@@ -2,6 +2,22 @@
 
 All notable changes to **Shibma Launcher** are documented in this file.
 
+## [v2.2.0] — Optional Glass OS Mode & Streamlined Launcher
+
+### Added
+- **Optional Glass OS Mode (`ThemePreset.FROST_GLASS_OS` + toggle in Theme Studio → Appearance):**
+  - Off by default so the classic Liquid Glass layout remains untouched unless enabled.
+  - Floating vertical left frosted icon rail (`Home`, `Apps`, `Live TV`, `Search`, `Studio`, `Tools`, `Controls`).
+  - Compact top-right frosted status pill (Wi-Fi, Bluetooth, optional weather temp, and clock) with greeting & date on the left.
+  - Centered translucent **Now Playing / Spotlight** glass banner above a frosted rounded **Top Shelf Dock**.
+  - Muted translucent pastel-tinted frosted app tiles with crisp white focus ring and centered caption beneath the focused tile (auto-uses 5 columns by default).
+  - Full-screen **Bento Control Center** (`GlassOsControlCenter`): large clock & date, live media / spotlight card, glowing blue Wi-Fi & Bluetooth round buttons, Sleep timer, Ambient, vertical Volume bar (`D-pad Up/Down` & mute), Night/Day Sky toggle, Inputs strip, Display & Sound tiles, circular green RAM ring gauge (tap to boost), Uptime tile, Settings, Standby, and quick utility pills.
+- **Theme Unit Test:** Added `frostGlassOsPresetResolvesAndRoundTrips` in `ThemeEngineTest`.
+
+### Changed & Cleaned Up
+- Removed the built-in app catalog module and its navigation/drawer entries while keeping Shibma Launcher's in-launcher self-updater (`LauncherUpdateFlow`) and local USB / File Manager / QR Phone Companion APK installation (`ApkVerificationAndInstaller`) cleanly inside `:core:system`.
+- Fixed duplicate leading symbols on `"In Top Shelf"` and `"Folder"` pills on Home.
+
 ## [v2.1.0] — Bundled Copyright-Free Nature & Wildlife Wallpapers
 
 ### Added
@@ -63,13 +79,10 @@ All notable changes to **Shibma Launcher** are documented in this file.
 - **Pinned Apps Always Above Recently Used (`HomeActivity`):**
   - Clarified shelves as **`★ Top Shelf · Pinned`** (Row 1) and **`Recently Used`** (Row 2, excluding already-pinned apps so there are zero duplicates), and kept pinned apps sorted to the top of the grid whenever Top Shelf is hidden (`Apps` tab, `Minimal Grid`, or `Full Drawer`).
 
-## [v1.7.0] — Live Remote Shibma Store Catalog & Direct GitHub APK Installer
+## [v1.7.0] — APK Verification & Release Resolver Improvements
 
 ### Added & Improved
-- **Live Remote Store Catalog (`store/catalog.json`):** Shibma Store now auto-syncs `https://raw.githubusercontent.com/Shibmagit/shibma-launcher/main/store/catalog.json` with offline caching (`ShibmaPrefs`) and package-name deduplication over built-in defaults. Add, update, or remove Store apps anytime by editing `store/catalog.json` on GitHub — **no launcher rebuild required**.
-- **ABI-Aware GitHub Release APK Resolver (`ShibmaStoreCatalogue` + `ShibmaStoreActivity`):** Added automatic `githubRepo` resolution that queries GitHub's latest release JSON on demand, picks the best matching APK (`armeabi-v7a` / `arm32v7` / `universal` + optional `assetHint`, skipping `debug`/`unsigned`/`legacy`/foreign ABIs), and runs the Store's existing download → SHA-256 & certificate verification → install flow right inside the TV app.
-- **Expanded 16-App Curated TV Catalog:** Added `NewPipe`, `Just (Video) Player`, `VLC for Android`, `Kodi`, `Jellyfin Android TV`, `TV Bro Browser` (`geckoExcluded` lightweight build), `LocalSend`, `Amaze File Manager`, `Aerial Views`, `Lemuroid`, and `Aurora Store` alongside `Shibma Launcher`, `CARO TV Remote` (bumped to `1.4.0`), `SmartTube`, `Nova Video Player`, and `F-Droid`.
-- **Full Category Browsing:** Added `Entertainment`, `Browsers`, and `Games` pills to the Store category bar.
+- Improved ABI-aware APK selection and SHA-256 certificate inspection in `ApkVerificationAndInstaller`.
 
 ## [v1.6.0] — Optical Liquid Glass Engine, Lifted Lens Pill Physics & Live Scroll Refraction
 
@@ -95,7 +108,7 @@ All notable changes to **Shibma Launcher** are documented in this file.
 ### Added
 - **Inbuilt Nature Wallpapers & Aerial Screensaver:** Added 4 lightweight procedural nature scenes (`Alpine Peaks`, `Northern Lights`, `Pacific Horizon`, `Canyon Stars`) selectable in **Theme Studio -> Appearance** for the Home background (set `Alpine Peaks` as the rich default scene) and featured interactively in the upgraded Aerial Screensaver (`DPAD ◀ / ▶` switches live scenes).
 - **1-Step Top Shelf Pinning & Reliable Hold-OK:** Added a direct `"Add to Top Shelf"` / `"★ In Top Shelf"` toggle right in the minimal Home Spotlight, prioritized `"★ Add to Top Shelf"` as option #1 in long-press App Actions, and added D-pad `repeatCount >= 4` long-press detection on `LiquidGlassCardView` so holding **OK** works reliably across IR and Bluetooth TV remotes.
-- **Successive Back Navigation:** Pressing **Back** now steps cleanly out of overlays/inputs (`Drawer -> Search/Filter -> Apps Tab -> Top Bar` on Home; `Drawer -> Category Menu -> Exit` in Theme Studio; `Drawer -> Parent Folder -> Exit` in Files; `Drawer -> Clear Search -> All Apps -> Exit` in Store) without abruptly losing your current screen state.
+- **Successive Back Navigation:** Pressing **Back** now steps cleanly out of overlays/inputs (`Drawer -> Search/Filter -> Apps Tab -> Top Bar` on Home; `Drawer -> Category Menu -> Exit` in Theme Studio; `Drawer -> Parent Folder -> Exit` in Files) without abruptly losing your current screen state.
 
 ### Improved & Fixed
 - **Control Panel Focus Halo Alignment:** Added live `TvFocusGlideOverlay.syncNow()` frame updates during `GlassSideDrawerHost` slide animations so the blue focus halo tracks drawers in real time instead of appearing offset until a D-pad press.
@@ -123,7 +136,7 @@ All notable changes to **Shibma Launcher** are documented in this file.
   - Kept lightweight GPU focus scale, parallax lift, and gliding selection transitions enabled even on 1 GB RAM hardware (`Low RAM Mode`), adding a dedicated `Reduce Motion` toggle for instant snap mode.
   - Built zero-RAM **`TvFocusGlideOverlay`** (~1 KB memory footprint, zero offscreen bitmaps) so selection highlights smoothly morph and glide between top capsule tabs, Top Shelf tiles, app grid items, and side drawer controls across every screen.
 - **Apple tvOS Home, Top Shelf Showcase & Aerial Ambient (`:feature:home`):**
-  - Added floating **`GlassSegmentedNavBar`** top capsule (`Home`, `Apps`, `Live TV`, `Store`, `Studio`, `Tools`) with an animated frosted active highlight pill.
+  - Added floating **`GlassSegmentedNavBar`** top capsule (`Home`, `Apps`, `Live TV`, `Studio`, `Tools`) with an animated frosted active highlight pill.
   - Added panoramic **Top Shelf Hero Showcase Stage** displaying the focused app's artwork preview, metadata, reactive studio lighting backdrop, and direct `Launch / Options / Aerial` actions.
   - Upgraded non-banner app cards (`AppTileAdapter`) with harmonious 2-tone brand mesh gradients and radial icon backlight discs.
   - Added Apple TV **`TvControlCenter`** drawer with 2×2 Quick Tiles (`Live TV`, `Aerial Mode`, `Wi-Fi`, `Bluetooth`), live **TV Audio Volume & Media Remote Bar**, **One-Tap RAM Booster** (`LowRamMonitor.boostMemoryNow`), **Sleep Timer** (`Off / 15m / 30m / 60m`), and **Gliding Focus** toggle.
@@ -140,9 +153,9 @@ All notable changes to **Shibma Launcher** are documented in this file.
 - **10-Foot Widescreen Home Screen & Shelves (`:feature:home`, `:core:system`):**
   - Switched Home tiles (`AppTileAdapter`) to 16:9 widescreen Android TV cards prioritizing crisp Leanback banners with bottom readability scrims and vibrant brand-tinted glass fallbacks for handheld icons.
   - Redesigned `HomeActivity` with an uncluttered editorial header (light clock/date/status + horizontal `TvGlassUi` icon pill bar), focused spotlight subtitle bar, category pills, horizontal Favourites & Recently Opened shelves, tuned `4–5` column grids, and slide-over glass drawers for Quick Settings, Search, Sort, PIN entry, and App Actions.
-- **Unified Glass Experience Across All Sub-Screens (`:feature:studio`, `:feature:remote`, `:feature:store`, `:feature:devicentre`):**
+- **Unified Glass Experience Across All Sub-Screens (`:feature:studio`, `:feature:remote`, `:feature:devicentre`):**
   - Rebuilt `ThemeStudioActivity` and `DeviceCentreActivity` with two-pane split TV layouts, live interactive Liquid Glass card previews, and D-pad glass sliders/toggles.
-  - Rebuilt `AppManagerActivity`, `ShibmaStoreActivity`, `InputSettingsActivity`, and `FileManagerActivity` with glass header pills, uniform action row cards, and slide-over `GlassSideDrawerHost` panels.
+  - Rebuilt `AppManagerActivity`, `InputSettingsActivity`, and `FileManagerActivity` with glass header pills, uniform action row cards, and slide-over `GlassSideDrawerHost` panels.
 
 ## [v1.0.0] — Complete Modular Implementation (Phases 1–7 Core Features)
 
@@ -154,8 +167,7 @@ All notable changes to **Shibma Launcher** are documented in this file.
   - 6 themes (`Shibma Liquid Glass`, `Shibma Minimal`, `Google TV Inspired`, `Apple TV Inspired`, `Cyberpunk`, `AMOLED Dark`), Light/Dark modes, custom HEX/RGB accent picker, icon shapes, font styles, downsampled custom wallpapers & adaptive wallpaper color extraction.
   - All 12 optical Glass customization sliders (`Transparency`, `Blur Radius`, `Refraction`, `Chromatic Dispersion`, `Edge Brightness`, `Reflection`, `Fresnel Glow`, `Glass Thickness`, `Ambient Glow`, `Highlight Sweep Speed`, `Corner Illumination`, `Profile Mode: Auto / Legacy 7.1.2 / Advanced Android 12+ GPU`).
   - Full JSON Theme Export/Import and complete Launcher Configuration Backup/Restore.
-- **Shibma Store (`:feature:store`) & Direct Self-Updater (`SelfUpdateChecker`):**
-  - TV-filtered curated catalogue + custom trusted JSON repository loader, live GitHub Releases sync, search, category/update/favourite filters, ABI & `minSdk` compatibility badges.
+- **Direct Self-Updater (`SelfUpdateChecker`) & APK Verification:**
   - HTTP APK download manager with live progress, SHA-256 + signing-certificate fingerprint verification, permission preview before install, Unknown Sources check, USB/Downloads `.apk` scanner, and built-in **Check for Shibma Updates** (auto check + Quick Settings + Device Centre) verifying signing certificate consistency before invoking Android's in-place upgrade prompt.
 - **Device Centre, File Manager & Phone Companion (`:feature:devicentre`):**
   - Expanded hardware, RAM, internal + USB mount storage, local IPv4, ADB flag, DNS check & input-device diagnostics alongside OEM Stock Launcher / Default Home recovery tools.
@@ -168,16 +180,15 @@ All notable changes to **Shibma Launcher** are documented in this file.
 
 ### Added
 - Complete v2.0 Master Feature Specification, Architecture & Memory Budget docs, and Phased Roadmap under `docs/`.
-- Multi-module Android starter project (`minSdk = 24`, `compileSdk = 35`) using native Android Views, `RecyclerView`, and custom `Canvas` shaders (`:app`, `:core:design`, `:core:system`, `:feature:home`, `:feature:store`, `:feature:devicentre`, `:feature:remote`).
+- Multi-module Android starter project (`minSdk = 24`, `compileSdk = 35`) using native Android Views, `RecyclerView`, and custom `Canvas` shaders (`:app`, `:core:design`, `:core:system`, `:feature:home`, `:feature:devicentre`, `:feature:remote`).
 - **Phase 1 Core Launcher (`HomeActivity`):**
-  - TV 720p-aware dashboard header (clock, date, network status, live memory usage, quick shortcuts for Live TV, Shibma Store, Device Centre, and Home recovery).
+  - TV 720p-aware dashboard header (clock, date, network status, live memory usage, quick shortcuts for Live TV, Device Centre, and Home recovery).
   - Favorite horizontal dock + D-pad-navigable app grid with `RecyclerView` icon caching and `onTrimMemory()` awareness.
   - Safe Stock Launcher preservation (`StockLauncherGuard`) and dynamic Live TV package discovery.
 - **Liquid Glass Core (`LiquidGlassCardView` & `ThemeEngine`):**
   - Legacy Glass (API 24+ Android 7.1.2 compatible) with rounded specular Fresnel perimeter highlights, chromatic R/B/violet edge sweep gradients, inner meniscus sheen, and focus-dependent edge lighting.
   - Support hooks for Advanced Glass profiles and full customization configs.
-- **Device Centre, Air Mouse & Shibma Store Module Foundations:**
+- **Device Centre, Air Mouse & APK Verification Module Foundations:**
   - Live RAM, storage, CPU/ABI, and display metrics in `DeviceCentreActivity`.
   - Native `AirMouseOverlayView` supporting Classic, Prism, and Dot pointer styles.
-  - `ShibmaStore` compatibility data models & stub UI ready for Phase 4.
 - GitHub Actions CI workflow (`.github/workflows/build-apk.yml`) and unit tests.

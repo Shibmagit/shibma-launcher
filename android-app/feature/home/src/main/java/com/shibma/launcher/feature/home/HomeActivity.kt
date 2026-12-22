@@ -1,5 +1,6 @@
 package com.shibma.launcher.feature.home
 
+import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -21,6 +22,7 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextClock
@@ -28,6 +30,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -54,7 +57,9 @@ import com.shibma.launcher.core.system.AppEntry
 import com.shibma.launcher.core.system.AppSortOrder
 import com.shibma.launcher.core.system.CrashRecoveryGuard
 import com.shibma.launcher.core.system.DayNightSchedule
+import com.shibma.launcher.core.system.DeviceInfoProvider
 import com.shibma.launcher.core.system.HomeLayoutMode
+import com.shibma.launcher.core.system.LauncherUpdateFlow
 import com.shibma.launcher.core.system.LowRamMonitor
 import com.shibma.launcher.core.system.LowRamPolicy
 import com.shibma.launcher.core.system.ShibmaPrefs
@@ -71,8 +76,6 @@ import com.shibma.launcher.feature.remote.InputSettingsActivity
 import com.shibma.launcher.feature.remote.PointerConfig
 import com.shibma.launcher.feature.remote.PointerTheme
 import com.shibma.launcher.feature.remote.ShibmaAirMouseAccessibilityService
-import com.shibma.launcher.feature.store.LauncherUpdateFlow
-import com.shibma.launcher.feature.store.ShibmaStoreActivity
 import com.shibma.launcher.feature.studio.ThemeStudioActivity
 
 /**
@@ -105,9 +108,20 @@ class HomeActivity : AppCompatActivity() {
 
     private lateinit var brandBadgeView: TextView
     private lateinit var weatherInlineView: TextView
+    private lateinit var navCenterScroll: HorizontalScrollView
     private lateinit var navCapsule: GlassSegmentedNavBar
     private lateinit var clockView: TextClock
     private lateinit var rightUtilsRow: LinearLayout
+    private lateinit var bodyCol: LinearLayout
+    private lateinit var glassOsDateView: TextClock
+    private lateinit var glassOsStatusPill: LinearLayout
+    private lateinit var glassOsRail: LinearLayout
+    private lateinit var glassOsNowPlayingCard: LiquidGlassCardView
+    private lateinit var glassOsNpKicker: TextView
+    private lateinit var glassOsNpTitle: TextView
+    private lateinit var glassOsNpSub: TextView
+    private lateinit var glassOsNpArtIcon: ImageView
+    private lateinit var glassOsDockShell: FrameLayout
 
     private lateinit var heroShowcaseStage: LinearLayout
     private lateinit var heroTitleView: TextView
@@ -157,7 +171,6 @@ class HomeActivity : AppCompatActivity() {
         NavTabItem("HOME", "Home", TvIconKind.HOME),
         NavTabItem("APPS", "Apps", TvIconKind.APPS_GRID),
         NavTabItem("LIVE_TV", "Live TV", TvIconKind.LIVE_TV),
-        NavTabItem("STORE", "Store", TvIconKind.STORE),
         NavTabItem("STUDIO", "Studio", TvIconKind.STUDIO),
         NavTabItem("TOOLS", "Tools", TvIconKind.DEVICE)
     )
@@ -281,6 +294,10 @@ class HomeActivity : AppCompatActivity() {
                     return true
                 }
                 when {
+                    GlassOsControlCenter.isOpen(rootFrame) -> {
+                        GlassOsControlCenter.dismiss(rootFrame)
+                        return true
+                    }
                     drawerHost.isOpen() -> {
                         drawerHost.dismiss()
                         return true
@@ -311,7 +328,11 @@ class HomeActivity : AppCompatActivity() {
                 return true
             }
             if (event.keyCode == KeyEvent.KEYCODE_MENU) {
-                if (drawerHost.isOpen()) drawerHost.dismiss() else openControlCenter()
+                when {
+                    GlassOsControlCenter.isOpen(rootFrame) -> GlassOsControlCenter.dismiss(rootFrame)
+                    drawerHost.isOpen() -> drawerHost.dismiss()
+                    else -> openControlCenter()
+                }
                 return true
             }
         }
@@ -468,7 +489,7 @@ class HomeActivity : AppCompatActivity() {
             clipToPadding = true
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        val bodyCol = LinearLayout(this).apply {
+        bodyCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
@@ -515,11 +536,18 @@ class HomeActivity : AppCompatActivity() {
             textSize = 11f
             visibility = View.GONE
         }
+        glassOsDateView = TextClock(this).apply {
+            format12Hour = "EEEE, d MMMM"
+            format24Hour = "EEEE, d MMMM"
+            textSize = 11.5f
+            visibility = View.GONE
+        }
         leftBrandCol.addView(brandBadgeView)
+        leftBrandCol.addView(glassOsDateView)
         leftBrandCol.addView(weatherInlineView)
         headerRow.addView(leftBrandCol)
 
-        val navCenterScroll = HorizontalScrollView(this).apply {
+        navCenterScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             clipChildren = false
             clipToPadding = false
@@ -556,6 +584,21 @@ class HomeActivity : AppCompatActivity() {
         }
         rightUtilsRow.addView(clockView)
         headerRow.addView(rightUtilsRow)
+
+        glassOsStatusPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isFocusable = true
+            isClickable = true
+            visibility = View.GONE
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            setOnClickListener { openControlCenter() }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(12) }
+        }
+        headerRow.addView(glassOsStatusPill)
 
         // 2. Minimal Apple TV Spotlight Strip (clean white title, concise meta, 1-tap Pin & Options)
         heroShowcaseStage = LinearLayout(this).apply {
@@ -600,6 +643,101 @@ class HomeActivity : AppCompatActivity() {
         }
         heroShowcaseStage.addView(heroCtaRow)
         bodyCol.addView(heroShowcaseStage)
+
+        // Optional Glass OS Mode centered Now Playing / Spotlight banner
+        glassOsNowPlayingCard = LiquidGlassCardView(this).apply {
+            isFocusable = true
+            isClickable = true
+            setCornerRadiusDp(22f)
+            setFocusScaleFactor(1.02f)
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                leftMargin = dp(64)
+                rightMargin = dp(64)
+                topMargin = dp(8)
+                bottomMargin = dp(12)
+            }
+            setPadding(dp(16), dp(12), dp(18), dp(12))
+            setOnClickListener {
+                val np = ShibmaNowPlayingService.readCurrentMedia(this@HomeActivity)
+                if (np != null && np.title.isNotBlank()) {
+                    ShibmaNowPlayingService.togglePlayPause(this@HomeActivity)
+                    refreshGlassOsNowPlayingCard()
+                } else {
+                    focusedHeroApp?.let { handleLaunchApp(it) }
+                }
+            }
+        }
+        val npCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val npRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        glassOsNpArtIcon = ImageView(this).apply {
+            setImageDrawable(TvVectorDrawable(TvIconKind.MUSIC, Color.WHITE))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(120, 47, 140, 255))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(14) }
+        }
+        val npTextCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        glassOsNpKicker = TextView(this).apply {
+            text = "NOW PLAYING"
+            textSize = 9.5f
+            letterSpacing = 0.14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(0xB8E2E8F0.toInt())
+        }
+        glassOsNpTitle = TextView(this).apply {
+            text = "Shibma Launcher"
+            textSize = 18f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        glassOsNpSub = TextView(this).apply {
+            text = "Focus an app to spotlight · OK to launch"
+            textSize = 12f
+            setTextColor(0xCCE2E8F0.toInt())
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        npTextCol.addView(glassOsNpKicker)
+        npTextCol.addView(glassOsNpTitle)
+        npTextCol.addView(glassOsNpSub)
+        npRow.addView(glassOsNpArtIcon)
+        npRow.addView(npTextCol)
+        npCol.addView(npRow)
+        // Thin minimal frosted playback/spotlight bar
+        npCol.addView(FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(2).toFloat()
+                setColor(Color.argb(64, 255, 255, 255))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(3)
+            ).apply { topMargin = dp(10) }
+            addView(View(this@HomeActivity).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(2).toFloat()
+                    setColor(Color.WHITE)
+                }
+                layoutParams = FrameLayout.LayoutParams(dp(180), ViewGroup.LayoutParams.MATCH_PARENT)
+            })
+        })
+        glassOsNowPlayingCard.addView(npCol)
+        bodyCol.addView(glassOsNowPlayingCard)
 
         // 3. Category Pills + Folder / Sort Bar
         val catScroll = HorizontalScrollView(this).apply {
@@ -648,6 +786,14 @@ class HomeActivity : AppCompatActivity() {
             onAppLongClick = { showAppActionsDrawer(it) },
             onAppFocusedWithVisual = { app, banner, icon, brand -> updateHeroSpotlight(app, banner, icon, brand) }
         )
+        glassOsDockShell = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
         dockRecycler = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@HomeActivity, RecyclerView.HORIZONTAL, false)
             adapter = dockAdapter
@@ -655,11 +801,10 @@ class HomeActivity : AppCompatActivity() {
             clipChildren = false
             clipToPadding = false
             setItemViewCacheSize(lowRamPolicy.recyclerItemCacheSize)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(10)
-            }
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        bodyCol.addView(dockRecycler)
+        glassOsDockShell.addView(dockRecycler)
+        bodyCol.addView(glassOsDockShell)
 
         recentHeaderView = TextView(this).apply {
             text = "Recently Used"
@@ -755,6 +900,22 @@ class HomeActivity : AppCompatActivity() {
         contentLayer.addView(bodyScroll)
         contentLayer.addView(headerScrimView)
         contentLayer.addView(headerRow)
+
+        // Optional Glass OS floating vertical left icon rail
+        glassOsRail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            elevation = dp(20).toFloat()
+            visibility = View.GONE
+            setPadding(dp(7), dp(10), dp(7), dp(10))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.START or Gravity.CENTER_VERTICAL
+            ).apply { marginStart = dp(14) }
+        }
+        contentLayer.addView(glassOsRail)
+
         rootFrame.addView(contentLayer)
 
         val listener = ViewTreeObserver.OnScrollChangedListener {
@@ -905,18 +1066,49 @@ class HomeActivity : AppCompatActivity() {
         gridHeaderView.setTextColor(tokens.primaryTextColor)
 
         refreshWatchNextRow()
+        val glassOs = prefs.isGlassOsModeEnabled()
+        val d = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * d).toInt()
+        bodyCol.setPadding(if (glassOs) dp(78) else dp(24), dp(66), dp(24), dp(18))
+
+        navCenterScroll.visibility = if (glassOs) View.GONE else View.VISIBLE
+        rightUtilsRow.visibility = if (glassOs) View.GONE else View.VISIBLE
+        glassOsDateView.visibility = if (glassOs) View.VISIBLE else View.GONE
+        glassOsDateView.setTextColor(tokens.secondaryTextColor)
+        glassOsStatusPill.visibility = if (glassOs) View.VISIBLE else View.GONE
+        glassOsRail.visibility = if (glassOs) View.VISIBLE else View.GONE
+        glassOsNowPlayingCard.visibility = if (glassOs && selectedNavSection != "APPS") View.VISIBLE else View.GONE
+        if (glassOs) {
+            glassOsNowPlayingCard.applyTheme(tokens, lowRamPolicy.enabled)
+            glassOsDockShell.background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.argb(88, 72, 86, 112), Color.argb(66, 30, 40, 58))
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(24).toFloat()
+                setStroke((1f * d).toInt().coerceAtLeast(1), Color.argb(95, 255, 255, 255))
+            }
+            glassOsDockShell.setPadding(dp(12), dp(8), dp(12), dp(8))
+            rebuildGlassOsStatusPill()
+            rebuildGlassOsLeftRail()
+            refreshGlassOsNowPlayingCard()
+        } else {
+            glassOsDockShell.background = null
+            glassOsDockShell.setPadding(0, 0, 0, 0)
+        }
+
         rebuildNavigationAndActions()
 
-        val cols = prefs.getGridColumns()
+        val cols = if (glassOs && prefs.getGridColumns() == 4) 5 else prefs.getGridColumns()
         val gm = appGridRecycler.layoutManager as? GridLayoutManager
         if (gm != null && gm.spanCount != cols) gm.spanCount = cols
 
         val iconSz = prefs.getIconSizeMode()
         val locked = prefs.getLockedPackages()
         val pinned = prefs.getPinnedPackages()
-        dockAdapter?.updateVisuals(tokens, lowRamPolicy.enabled, iconSz, locked, pinned)
-        recentAdapter?.updateVisuals(tokens, lowRamPolicy.enabled, iconSz, locked, pinned)
-        gridAdapter?.updateVisuals(tokens, lowRamPolicy.enabled, iconSz, locked, pinned)
+        dockAdapter?.updateVisuals(tokens, lowRamPolicy.enabled, iconSz, locked, pinned, useGlassOsStyle = glassOs)
+        recentAdapter?.updateVisuals(tokens, lowRamPolicy.enabled, iconSz, locked, pinned, useGlassOsStyle = glassOs)
+        gridAdapter?.updateVisuals(tokens, lowRamPolicy.enabled, iconSz, locked, pinned, useGlassOsStyle = glassOs)
 
         val pStyle = runCatching { PointerTheme.valueOf(prefs.getPointerStyle()) }.getOrDefault(PointerTheme.PRISM)
         airMouseOverlay.updateConfig(
@@ -949,10 +1141,6 @@ class HomeActivity : AppCompatActivity() {
                 "LIVE_TV" -> {
                     navCapsule.setActiveIndex(activeIdx, navTabs)
                     launchLiveTv()
-                }
-                "STORE" -> {
-                    navCapsule.setActiveIndex(activeIdx, navTabs)
-                    TvTransitions.startActivitySmooth(this, Intent(this, ShibmaStoreActivity::class.java))
                 }
                 "STUDIO" -> {
                     navCapsule.setActiveIndex(activeIdx, navTabs)
@@ -1000,23 +1188,161 @@ class HomeActivity : AppCompatActivity() {
     private fun updateLayoutModeVisibility() {
         val layout = prefs.getLayoutMode()
         val forceAppsView = selectedNavSection == "APPS"
-        val showHero = !forceAppsView &&
+        val glassOs = prefs.isGlassOsModeEnabled()
+        val showHero = !glassOs && !forceAppsView &&
             prefs.isHeroShowcaseEnabled() &&
             layout != HomeLayoutMode.MINIMAL_GRID &&
             layout != HomeLayoutMode.FULL_DRAWER
 
         heroShowcaseStage.visibility = if (showHero) View.VISIBLE else View.GONE
+        if (::glassOsNowPlayingCard.isInitialized) {
+            glassOsNowPlayingCard.visibility = if (glassOs && !forceAppsView) View.VISIBLE else View.GONE
+        }
 
         val showDock = !forceAppsView && prefs.showDockSection() && layout != HomeLayoutMode.MINIMAL_GRID && layout != HomeLayoutMode.FULL_DRAWER
         val showRecent = !forceAppsView && prefs.showRecentRow() && (layout == HomeLayoutMode.MODULAR || layout == HomeLayoutMode.CONTENT_DASHBOARD)
         val showGrid = forceAppsView || layout != HomeLayoutMode.HORIZONTAL_DOCK
 
-        dockHeaderView.visibility = if (showDock && (dockAdapter?.itemCount ?: 0) > 0) View.VISIBLE else View.GONE
-        dockRecycler.visibility = dockHeaderView.visibility
+        val dockHasItems = (dockAdapter?.itemCount ?: 0) > 0
+        dockHeaderView.visibility = if (!glassOs && showDock && dockHasItems) View.VISIBLE else View.GONE
+        glassOsDockShell.visibility = if (showDock && dockHasItems) View.VISIBLE else View.GONE
+        dockRecycler.visibility = glassOsDockShell.visibility
         recentHeaderView.visibility = if (showRecent && (recentAdapter?.itemCount ?: 0) > 0) View.VISIBLE else View.GONE
         recentRecycler.visibility = recentHeaderView.visibility
         gridHeaderView.visibility = if (showGrid) View.VISIBLE else View.GONE
         appGridRecycler.visibility = if (showGrid) View.VISIBLE else View.GONE
+    }
+
+    private fun rebuildGlassOsStatusPill() {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * d).toInt()
+        glassOsStatusPill.removeAllViews()
+        val normalBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(20).toFloat()
+            setColor(Color.argb(92, 48, 60, 82))
+            setStroke((1f * d).toInt().coerceAtLeast(1), Color.argb(90, 255, 255, 255))
+        }
+        val focusBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(20).toFloat()
+            setColor(Color.argb(138, 72, 90, 122))
+            setStroke((2f * d).toInt().coerceAtLeast(2), Color.WHITE)
+        }
+        glassOsStatusPill.background = normalBg
+        glassOsStatusPill.setOnFocusChangeListener { v, hasFocus ->
+            v.background = if (hasFocus) focusBg else normalBg
+        }
+
+        val netOn = DeviceInfoProvider.readNetworkSummary(this) != "Offline"
+        glassOsStatusPill.addView(ImageView(this).apply {
+            setImageDrawable(TvVectorDrawable(TvIconKind.WIFI, if (netOn) Color.WHITE else 0x88CBD5E1.toInt()))
+            layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(8) }
+        })
+        val btOn = runCatching {
+            @Suppress("DEPRECATION")
+            BluetoothAdapter.getDefaultAdapter()?.isEnabled == true
+        }.getOrDefault(false)
+        glassOsStatusPill.addView(ImageView(this).apply {
+            setImageDrawable(TvVectorDrawable(TvIconKind.BLUETOOTH, if (btOn) Color.WHITE else 0x88CBD5E1.toInt()))
+            layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(8) }
+        })
+        val cachedWeather = prefs.getCachedWeatherSummary()
+        if (prefs.showWeatherSection() && cachedWeather.isNotBlank()) {
+            val shortTemp = cachedWeather.substringBefore(" ")
+            glassOsStatusPill.addView(TextView(this).apply {
+                text = shortTemp
+                textSize = 12f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(0xE6F8FAFC.toInt())
+                setPadding(0, 0, dp(8), 0)
+            })
+        }
+        val clockMode = prefs.getClockFormatMode()
+        glassOsStatusPill.addView(TextClock(this).apply {
+            format12Hour = if (clockMode == "24H") "HH:mm" else "h:mm a"
+            format24Hour = if (clockMode == "12H") "h:mm a" else "HH:mm"
+            textSize = 12.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        })
+    }
+
+    private fun rebuildGlassOsLeftRail() {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * d).toInt()
+        glassOsRail.removeAllViews()
+        glassOsRail.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(26).toFloat()
+            setColor(Color.argb(96, 52, 62, 82))
+            setStroke((1f * d).toInt().coerceAtLeast(1), Color.argb(92, 255, 255, 255))
+        }
+        val railItems = listOf(
+            Triple(TvIconKind.HOME, selectedNavSection == "HOME") {
+                selectedNavSection = "HOME"
+                updateLayoutModeVisibility()
+                rebuildGlassOsLeftRail()
+            },
+            Triple(TvIconKind.APPS_GRID, selectedNavSection == "APPS") {
+                selectedNavSection = "APPS"
+                updateLayoutModeVisibility()
+                rebuildGlassOsLeftRail()
+            },
+            Triple(TvIconKind.LIVE_TV, false) { launchLiveTv() },
+            Triple(TvIconKind.SEARCH, false) { showSearchOverlay() },
+            Triple(TvIconKind.STUDIO, false) {
+                launchWithPinIfNeeded { TvTransitions.startActivitySmooth(this, Intent(this, ThemeStudioActivity::class.java)) }
+            },
+            Triple(TvIconKind.DEVICE, false) { showToolsQuickDrawer() },
+            Triple(TvIconKind.CONTROL_CENTER, false) { openControlCenter() }
+        )
+        railItems.forEachIndexed { idx, (icon, active, cb) ->
+            val restBg = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (active) Color.argb(120, 255, 255, 255) else Color.TRANSPARENT)
+            }
+            val focusBg = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(ColorUtils.setAlphaComponent(tokens.accentColor, 200))
+                setStroke((1.5f * d).toInt().coerceAtLeast(1), Color.WHITE)
+            }
+            val btn = FrameLayout(this).apply {
+                isFocusable = true
+                isClickable = true
+                background = restBg
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+                    if (idx < railItems.lastIndex) bottomMargin = dp(8)
+                }
+                addView(ImageView(this@HomeActivity).apply {
+                    setImageDrawable(TvVectorDrawable(icon, if (active) Color.WHITE else 0xCCF8FAFC.toInt()))
+                    layoutParams = FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
+                })
+                setOnFocusChangeListener { v, hasFocus ->
+                    v.background = if (hasFocus) focusBg else restBg
+                    v.animate().scaleX(if (hasFocus) 1.12f else 1f).scaleY(if (hasFocus) 1.12f else 1f).setDuration(110L).start()
+                }
+                setOnClickListener { cb() }
+            }
+            glassOsRail.addView(btn)
+        }
+    }
+
+    private fun refreshGlassOsNowPlayingCard() {
+        if (!::glassOsNowPlayingCard.isInitialized) return
+        val np = ShibmaNowPlayingService.readCurrentMedia(this)
+        if (np != null && np.title.isNotBlank()) {
+            glassOsNpKicker.text = if (np.isPlaying) "NOW PLAYING" else "PAUSED"
+            glassOsNpTitle.text = np.title
+            glassOsNpSub.text = np.artist.ifBlank { "Tap OK to play or pause" }
+            glassOsNpArtIcon.setImageDrawable(TvVectorDrawable(TvIconKind.MUSIC, Color.WHITE))
+        } else {
+            val app = focusedHeroApp
+            glassOsNpKicker.text = if (app != null && app.packageName in prefs.getPinnedPackages()) "TOP SHELF" else "SPOTLIGHT"
+            glassOsNpTitle.text = app?.label ?: "Shibma Launcher"
+            glassOsNpSub.text = if (app != null) "v${app.versionName.ifBlank { "?" }} · OK to launch · Hold OK for options" else "Focus an app to preview"
+            glassOsNpArtIcon.setImageDrawable(TvVectorDrawable(TvIconKind.LIVE_TV, Color.WHITE))
+        }
     }
 
     private fun rebuildHeroActions() {
@@ -1026,7 +1352,7 @@ class HomeActivity : AppCompatActivity() {
         heroCtaRow.addView(
             TvGlassUi.makeIconPill(
                 context = this,
-                label = if (isPinned) "★ In Top Shelf" else "Add to Top Shelf",
+                label = if (isPinned) "In Top Shelf" else "Add to Top Shelf",
                 iconKind = TvIconKind.STAR,
                 tokens = tokens,
                 lowRam = lowRamPolicy.enabled,
@@ -1069,6 +1395,7 @@ class HomeActivity : AppCompatActivity() {
         val sizeStr = if (entry.apkSizeMb > 0.1f) String.format(" · %.1f MB", entry.apkSizeMb) else ""
         heroTitleView.text = entry.label
         heroMetaView.text = "$typeTag · v${entry.versionName.ifBlank { "?" }}$sizeStr · Hold OK to Pin or Organize"
+        if (prefs.isGlassOsModeEnabled()) refreshGlassOsNowPlayingCard()
 
         if (pkgChanged) {
             rebuildHeroActions()
@@ -1105,7 +1432,7 @@ class HomeActivity : AppCompatActivity() {
             )
         }
         categoryBar.addView(
-            TvGlassUi.makeIconPill(this, "+ Folder", TvIconKind.PLUS, tokens, lowRamPolicy.enabled) {
+            TvGlassUi.makeIconPill(this, "Folder", TvIconKind.PLUS, tokens, lowRamPolicy.enabled) {
                 drawerHost.showTextPrompt(
                     title = "Create App Folder",
                     message = "Create a custom tab for grouping apps on Home",
@@ -1220,9 +1547,10 @@ class HomeActivity : AppCompatActivity() {
             baseSorted
         }
 
-        dockAdapter?.updateVisuals(tokens, lowRamPolicy.enabled, prefs.getIconSizeMode(), prefs.getLockedPackages(), pinnedSet)
-        recentAdapter?.updateVisuals(tokens, lowRamPolicy.enabled, prefs.getIconSizeMode(), prefs.getLockedPackages(), pinnedSet)
-        gridAdapter?.updateVisuals(tokens, lowRamPolicy.enabled, prefs.getIconSizeMode(), prefs.getLockedPackages(), pinnedSet)
+        val glassOs = prefs.isGlassOsModeEnabled()
+        dockAdapter?.updateVisuals(tokens, lowRamPolicy.enabled, prefs.getIconSizeMode(), prefs.getLockedPackages(), pinnedSet, useGlassOsStyle = glassOs)
+        recentAdapter?.updateVisuals(tokens, lowRamPolicy.enabled, prefs.getIconSizeMode(), prefs.getLockedPackages(), pinnedSet, useGlassOsStyle = glassOs)
+        gridAdapter?.updateVisuals(tokens, lowRamPolicy.enabled, prefs.getIconSizeMode(), prefs.getLockedPackages(), pinnedSet, useGlassOsStyle = glassOs)
         gridAdapter?.submitList(sorted)
 
         val searchNote = if (searchFilter.isNotBlank()) " · Filter: \"$searchFilter\"" else ""
@@ -1231,6 +1559,25 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun openControlCenter() {
+        if (prefs.isGlassOsModeEnabled()) {
+            GlassOsControlCenter.show(
+                activity = this,
+                rootFrame = rootFrame,
+                prefs = prefs,
+                tokens = tokens,
+                lowRam = lowRamPolicy.enabled,
+                spotlightApp = focusedHeroApp,
+                onLaunchLiveTv = { launchLiveTv() },
+                onOpenInputsDrawer = { showInputsDrawer() },
+                onWithPin = { action -> launchWithPinIfNeeded(action) },
+                onPreferencesChanged = {
+                    loadResolvedThemeAndPolicy()
+                    applyCurrentConfigurationToUi()
+                    scheduleSleepTimerTick()
+                }
+            )
+            return
+        }
         TvControlCenter.show(
             activity = this,
             drawerHost = drawerHost,

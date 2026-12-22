@@ -37,7 +37,7 @@ enum class LowRamPreference(val displayName: String) {
 }
 
 /**
- * Unified persistent store for Shibma Launcher across Home, Theme Studio, Store, Remote & Utilities.
+ * Unified persistent store for Shibma Launcher across Home, Theme Studio, Remote & Utilities.
  */
 class ShibmaPrefs(context: Context) {
 
@@ -107,6 +107,8 @@ class ShibmaPrefs(context: Context) {
     fun setHeroShowcaseEnabled(v: Boolean) = prefs.edit().putBoolean("hero_showcase_enabled", v).apply()
     fun isFocusGlideEnabled(): Boolean = prefs.getBoolean("focus_glide_enabled", true)
     fun setFocusGlideEnabled(v: Boolean) = prefs.edit().putBoolean("focus_glide_enabled", v).apply()
+    fun isGlassOsModeEnabled(): Boolean = prefs.getBoolean("glass_os_mode_enabled", false)
+    fun setGlassOsModeEnabled(v: Boolean) = prefs.edit().putBoolean("glass_os_mode_enabled", v).apply()
 
     // Weather (no hardcoded city — user searches globally via Open-Meteo Geocoding)
     fun getWeatherCity(): String = prefs.getString("weather_city", "") ?: ""
@@ -400,19 +402,6 @@ class ShibmaPrefs(context: Context) {
     fun getLastDismissedUpdateTag(): String = prefs.getString("dismissed_update_tag", "") ?: ""
     fun setLastDismissedUpdateTag(tag: String) = prefs.edit().putString("dismissed_update_tag", tag).apply()
 
-    // Store trusted repository URL & offline remote catalog cache
-    fun getStoreRepoUrls(): Set<String> = prefs.getStringSet("store_repo_urls", emptySet())?.toSet() ?: emptySet()
-    fun addStoreRepoUrl(url: String) = prefs.edit().putStringSet("store_repo_urls", getStoreRepoUrls() + url.trim()).apply()
-    fun removeStoreRepoUrl(url: String) = prefs.edit().putStringSet("store_repo_urls", getStoreRepoUrls() - url).apply()
-    fun getCachedStoreCatalogJson(): String? = prefs.getString("store_cached_catalog_json", null)?.ifBlank { null }
-    fun setCachedStoreCatalogJson(json: String) = prefs.edit().putString("store_cached_catalog_json", json).apply()
-    fun getStoreFavoriteIds(): Set<String> = prefs.getStringSet("store_favs", emptySet())?.toSet() ?: emptySet()
-    fun toggleStoreFavorite(id: String) {
-        val next = getStoreFavoriteIds().toMutableSet()
-        if (!next.add(id)) next.remove(id)
-        prefs.edit().putStringSet("store_favs", next).apply()
-    }
-
     // Security PIN lock (SHA-256)
     fun hasPinLock(): Boolean = !prefs.getString("pin_hash", null).isNullOrBlank()
     fun setPin(pin: String?) {
@@ -442,6 +431,7 @@ class ShibmaPrefs(context: Context) {
                 backgroundDimAlpha = def.backgroundDimAlpha
             )
         )
+        setGlassOsModeEnabled(false)
     }
 
     fun resetAccentColor() {
@@ -457,6 +447,7 @@ class ShibmaPrefs(context: Context) {
                 backgroundDimAlpha = def.backgroundDimAlpha
             )
         )
+        setGlassOsModeEnabled(false)
     }
 
     fun resetLiquidGlassSettings() {

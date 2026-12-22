@@ -31,8 +31,7 @@ import com.shibma.launcher.feature.devicentre.DeviceCentreActivity
 import com.shibma.launcher.feature.devicentre.FileManagerActivity
 import com.shibma.launcher.feature.devicentre.PhoneCompanionActivity
 import com.shibma.launcher.feature.remote.InputSettingsActivity
-import com.shibma.launcher.feature.store.LauncherUpdateFlow
-import com.shibma.launcher.feature.store.ShibmaStoreActivity
+import com.shibma.launcher.core.system.LauncherUpdateFlow
 import com.shibma.launcher.feature.studio.ThemeStudioActivity
 
 /**
@@ -379,10 +378,6 @@ object TvControlCenter {
                 DrawerActionItem("Shibma Theme Studio", "Themes, 8 Shaders, Optics, Overscan & Profiles", TvIconKind.STUDIO) {
                     close()
                     onWithPin { TvTransitions.startActivitySmooth(activity, Intent(activity, ThemeStudioActivity::class.java)) }
-                },
-                DrawerActionItem("Shibma Store", "Curated TV apps, repos & USB APK verifier", TvIconKind.STORE) {
-                    close()
-                    TvTransitions.startActivitySmooth(activity, Intent(activity, ShibmaStoreActivity::class.java))
                 },
                 DrawerActionItem("Check for Shibma Updates", "Query GitHub Releases & check release key", TvIconKind.UPDATE) {
                     close()

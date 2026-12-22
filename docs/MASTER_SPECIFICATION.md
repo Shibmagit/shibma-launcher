@@ -19,7 +19,6 @@ Its primary target is older Android TV hardware with limited resources, especial
 | Product | Purpose |
 |---|---|
 | **Shibma Launcher** | Main Android TV launcher |
-| **Shibma Store** | Integrated application marketplace |
 | **CARO TV Remote** | Companion remote-control application |
 | **Shibma Theme Studio** | Theme and appearance customization |
 | **Shibma Device Centre** | Device information and utilities |
@@ -161,14 +160,10 @@ Dedicated customization centre organized into:
 
 ---
 
-## 7. SHIBMA STORE
+## 7. LOCAL APK INSTALLER & SELF-UPDATER
 
-Modular integrated application marketplace.
-
-- **Features:** Catalogue, search, categories, descriptions, screenshots, versions, size, download manager, installer, update manager, installed apps list, download history, favourites, version history.
-- **Categories:** Entertainment, Streaming, Media players, Browsers, Games, Utilities, File managers, Music, Productivity, Android TV tools.
-- **Advanced:** Android TV compatibility filtering, CPU architecture info, min Android version, remote compatibility indicator, lightweight recommendations, open-source apps, USB/local APK install, Phone-to-TV APK transfer via QR pairing, trusted repositories, update notifications.
-- **Security:** APK signature verification, source & permission info, unknown-source warnings, explicit approval, zero silent installation.
+- **Local & USB APK Support:** Explicit user-approved installation from internal storage, USB drives, or QR Phone Companion transfer.
+- **Security:** APK signature verification, SHA-256 inspection, permission review, unknown-source prompt, zero silent installation.
 
 ---
 
@@ -215,6 +210,6 @@ Companion remote project: https://github.com/Shibmagit/caro-tv-remote
 
 ## 19–22. ARCHITECTURE & DEVELOPMENT PRIORITIES
 
-- **Modules:** Core Launcher, Theme Engine, Customization, Shibma Store, Device Centre, Remote Integration, Optional Tools.
+- **Modules:** Core Launcher, Theme Engine, Customization, Device Centre, Remote Integration, Optional Tools.
 - **Performance Rules:** Native Android rendering, `RecyclerView`, bounded image caching, lazy loading, no WebView or heavyweight runtime dependency.
-- **Phases:** 1. Core Launcher -> 2. Visual Identity -> 3. Remote Compatibility -> 4. Shibma Store -> 5. Device Utilities -> 6. Optimization -> 7. Expansion.
+- **Phases:** 1. Core Launcher -> 2. Visual Identity -> 3. Remote Compatibility -> 4. Local APK Verification & Self-Updater -> 5. Device Utilities -> 6. Optimization -> 7. Expansion.

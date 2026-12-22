@@ -11,8 +11,8 @@ android {
         applicationId = "com.shibma.launcher"
         minSdk = 24
         targetSdk = 34
-        versionCode = 13
-        versionName = "2.1.0"
+        versionCode = 14
+        versionName = "2.2.0"
     }
 
     val ksPath = System.getenv("SIGNING_KEYSTORE_PATH")
@@ -62,7 +62,6 @@ dependencies {
     implementation(project(":core:system"))
     implementation(project(":feature:home"))
     implementation(project(":feature:studio"))
-    implementation(project(":feature:store"))
     implementation(project(":feature:devicentre"))
     implementation(project(":feature:remote"))
     implementation("androidx.core:core-ktx:1.13.1")

@@ -6,4 +6,4 @@ labels: enhancement
 ---
 
 ### Feature Idea
-Describe the feature and which module (`Home`, `Liquid Glass`, `Theme Studio`, `Shibma Store`, `Device Centre`, `CARO Remote`) it relates to.
+Describe the feature and which module (`Home`, `Glass OS Mode`, `Liquid Glass`, `Theme Studio`, `Device Centre`, `CARO Remote`) it relates to.

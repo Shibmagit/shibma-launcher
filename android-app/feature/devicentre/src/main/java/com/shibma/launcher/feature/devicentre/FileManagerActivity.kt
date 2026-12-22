@@ -32,7 +32,7 @@ import com.shibma.launcher.core.design.WallpaperStyle
 import com.shibma.launcher.core.system.DeviceInfoProvider
 import com.shibma.launcher.core.system.LowRamMonitor
 import com.shibma.launcher.core.system.ShibmaPrefs
-import com.shibma.launcher.feature.store.ApkVerificationAndInstaller
+import com.shibma.launcher.core.system.ApkVerificationAndInstaller
 import java.io.File
 import java.util.Locale
 

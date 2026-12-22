@@ -110,4 +110,15 @@ class ThemeEngineTest {
         val restored = ThemeConfig.fromJson(cfg.toJson())
         assertEquals(WallpaperStyle.PHOTO_SNOW_LEOPARD, restored.wallpaperStyle)
     }
+
+    @Test
+    fun frostGlassOsPresetResolvesAndRoundTrips() {
+        val cfg = ThemeConfig(preset = ThemePreset.FROST_GLASS_OS, isDark = true)
+        val restored = ThemeConfig.fromJson(cfg.toJson())
+        assertEquals(ThemePreset.FROST_GLASS_OS, restored.preset)
+        val tokens = ThemeEngine.resolve(config = restored, apiLevel = 25, lowRamMode = true)
+        assertEquals(ThemePreset.FROST_GLASS_OS, tokens.preset)
+        assertEquals(0xFF2F8CFF.toInt(), tokens.accentColor)
+        assertTrue(tokens.cornerRadiusDp >= 18f)
+    }
 }

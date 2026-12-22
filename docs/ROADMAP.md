@@ -19,11 +19,10 @@
 - [x] Settings → Remote & Input (`InputSettingsActivity`) with live test pad & connected input inspection
 - [x] CARO TV Remote optional local UDP bridge (`CaroBridgeServer` + `CaroInputPacket`)
 
-## Phase 4 — Shibma Store
-- [x] TV compatibility model (`minSdk`, ABI, `tvCompatible`, `remoteFriendly`, `lightweight`, updates & favourites)
-- [x] Custom JSON repository catalogue parser + search & category filtering
-- [x] HTTP Download Manager + SHA-256 / signing certificate / permissions verification dialog
-- [x] Local & USB `.apk` scanner with explicit user-approved installation flow
+## Phase 4 — Local APK Verification & Self-Updater
+- [x] SHA-256 / signing certificate / permissions inspection helper (`ApkVerificationAndInstaller` in `:core:system`)
+- [x] Explicit user-approved local & USB `.apk` installation flow (File Manager & QR Phone Companion)
+- [x] In-launcher GitHub Releases self-update checker with signing-cert verification (`LauncherUpdateFlow`)
 
 ## Phase 5 — Device Utilities
 - [x] Expanded `DeviceCentreActivity` (hardware, RAM, USB mounts, local IP, DNS check, ADB flag & OEM recovery)

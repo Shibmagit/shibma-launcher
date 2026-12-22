@@ -12,11 +12,10 @@ Chosen UI architecture:
 ```text
 :app                  -> Launcher Activity manifest, FileProvider & memory trim dispatch
   ├── :core:design    -> ThemeEngine, WallpaperDecoder, GlassConfig, LiquidGlassCardView & BackdropView
-  ├── :core:system    -> LowRamMonitor, ShibmaPrefs, BackupRestoreManager, WeatherRepository, AppDiscovery, DeviceInfo, StockGuard
+  ├── :core:system    -> LowRamMonitor, ShibmaPrefs, BackupRestoreManager, WeatherRepository, AppDiscovery, DeviceInfo, StockGuard, ApkVerificationAndInstaller
   └── :feature:
-        ├── home      -> HomeActivity (5 layouts, categories, dock, recents, PIN lock), AppManagerActivity, ScreensaverActivity
-        ├── studio    -> ThemeStudioActivity (12 glass sliders, wallpaper picker, fonts, JSON theme & backup/restore)
-        ├── store     -> ShibmaStoreActivity, Repo JSON loader, ApkVerificationAndInstaller (SHA-256, cert & permissions check)
+        ├── home      -> HomeActivity (5 layouts + optional Glass OS Mode), GlassOsControlCenter, TvControlCenter, AppManagerActivity, ScreensaverActivity
+        ├── studio    -> ThemeStudioActivity (Glass OS Mode toggle, 10 presets, 12 glass sliders, wallpaper picker, fonts, JSON theme & backup/restore)
         ├── devicentre-> DeviceCentreActivity, FileManagerActivity & QR PhoneCompanionActivity
         └── remote    -> AirMouseOverlayView, InputSettingsActivity, CaroBridgeServer & optional Accessibility service
 ```

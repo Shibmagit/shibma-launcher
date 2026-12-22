@@ -1,4 +1,4 @@
-package com.shibma.launcher.feature.store
+package com.shibma.launcher.core.system
 
 import android.app.Activity
 import android.app.AlertDialog
@@ -12,10 +12,6 @@ import android.provider.Settings
 import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.core.content.FileProvider
-import com.shibma.launcher.core.system.DeviceInfoProvider
-import com.shibma.launcher.core.system.ReleaseInfo
-import com.shibma.launcher.core.system.SelfUpdateChecker
-import com.shibma.launcher.core.system.ShibmaPrefs
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -56,7 +52,7 @@ object ApkVerificationAndInstaller {
                 instanceFollowRedirects = true
                 connectTimeout = 10_000
                 readTimeout = 20_000
-                setRequestProperty("User-Agent", "ShibmaLauncher-Store")
+                setRequestProperty("User-Agent", "ShibmaLauncher")
             }
             val code = conn.responseCode
             if (code in 300..399 && redirects < 5) {
