@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.ColorInt
 import androidx.core.graphics.ColorUtils
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.shibma.launcher.core.design.LiquidGlassCardView
 import com.shibma.launcher.core.design.ThemeTokens
@@ -56,20 +57,45 @@ class AppTileAdapter(
     private var items: List<AppEntry> = emptyList()
     private var draggedPackage: String? = null
     private var glassOsStyle: Boolean = false
+    private val meshDrawableCache = HashMap<String, GradientDrawable>()
+    private var iconWellDrawableCache: GradientDrawable? = null
+    private var cachedThemeSignature: Int = 0
     private val iconExecutor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     fun submitList(newItems: List<AppEntry>) {
+        if (items.isEmpty() || newItems.isEmpty()) {
+            items = newItems
+            notifyDataSetChanged()
+            return
+        }
+        val oldList = items
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = oldList.size
+            override fun getNewListSize(): Int = newItems.size
+            override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
+                oldList[oldPos].packageName == newItems[newPos].packageName
+            override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean =
+                oldList[oldPos] == newItems[newPos]
+        })
         items = newItems
-        notifyDataSetChanged()
+        diff.dispatchUpdatesTo(this)
     }
 
     fun currentItems(): List<AppEntry> = items
 
     fun setDraggedPackage(pkg: String?) {
         if (draggedPackage == pkg) return
+        val prev = draggedPackage
         draggedPackage = pkg
-        notifyDataSetChanged()
+        if (prev != null) {
+            val idx = items.indexOfFirst { it.packageName == prev }
+            if (idx >= 0) notifyItemChanged(idx)
+        }
+        if (pkg != null) {
+            val idx = items.indexOfFirst { it.packageName == pkg }
+            if (idx >= 0) notifyItemChanged(idx)
+        }
     }
 
     fun updateVisuals(
@@ -80,13 +106,39 @@ class AppTileAdapter(
         newPinnedPackages: Set<String> = pinnedPackages,
         useGlassOsStyle: Boolean = glassOsStyle
     ) {
+        val nextSig = computeVisualSig(newTokens, isLowRam, useGlassOsStyle)
+        val visualChanged = nextSig != cachedThemeSignature ||
+            newIconSizeMode != iconSizeMode ||
+            newLockedPackages != lockedPackages ||
+            newPinnedPackages != pinnedPackages
         tokens = newTokens
         lowRamMode = isLowRam
         iconSizeMode = newIconSizeMode
         lockedPackages = newLockedPackages
         pinnedPackages = newPinnedPackages
         glassOsStyle = useGlassOsStyle
-        notifyDataSetChanged()
+        if (nextSig != cachedThemeSignature) {
+            meshDrawableCache.clear()
+            iconWellDrawableCache = null
+            cachedThemeSignature = nextSig
+        }
+        if (visualChanged) {
+            notifyDataSetChanged()
+        }
+    }
+
+    private fun computeVisualSig(t: ThemeTokens, lr: Boolean, glassOs: Boolean): Int {
+        var h = t.preset.hashCode()
+        h = 31 * h + t.isDark.hashCode()
+        h = 31 * h + t.accentColor
+        h = 31 * h + lr.hashCode()
+        h = 31 * h + glassOs.hashCode()
+        return h
+    }
+
+    fun clearDrawableCaches() {
+        meshDrawableCache.clear()
+        iconWellDrawableCache = null
     }
 
     fun shutdown() {
@@ -214,6 +266,10 @@ class AppTileAdapter(
         holder.boundPackage = app.packageName
         holder.card.tag = app
         holder.card.applyTheme(tokens, lowRamMode)
+        if (lowRamMode) {
+            holder.card.elevation = 0f
+            holder.card.setFocusScaleFactor(1.022f)
+        }
         holder.itemView.alpha = if (draggedPackage == app.packageName) 0.42f else 1.0f
         holder.labelView.typeface = Typeface.create(tokens.fontTypeface, Typeface.NORMAL)
         holder.labelView.text = app.label
@@ -313,41 +369,48 @@ class AppTileAdapter(
     }
 
     private fun applyBrandMesh(holder: TileViewHolder, @ColorInt brand: Int) {
+        val cacheKey = "${holder.boundPackage}_$brand"
         if (glassOsStyle) {
-            val pastel = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF94A3B8.toInt() else 0xFFFFFFFF.toInt(), 0.56f)
-            val baseA = ColorUtils.setAlphaComponent(pastel, if (tokens.isDark) 138 else 188)
-            val baseB = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(pastel, 0xFF334155.toInt(), 0.30f), if (tokens.isDark) 148 else 196)
-            holder.meshBackdropView.background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(baseA, baseB)
-            )
+            val cached = meshDrawableCache[cacheKey] ?: run {
+                val pastel = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF94A3B8.toInt() else 0xFFFFFFFF.toInt(), 0.56f)
+                val baseA = ColorUtils.setAlphaComponent(pastel, if (tokens.isDark) 138 else 188)
+                val baseB = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(pastel, 0xFF334155.toInt(), 0.30f), if (tokens.isDark) 148 else 196)
+                GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(baseA, baseB)).also {
+                    meshDrawableCache[cacheKey] = it
+                }
+            }
+            holder.meshBackdropView.background = cached
             holder.iconHaloDisc.background = null
             return
         }
-        val topLeft = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF202A42.toInt() else 0xFFEAF0F7.toInt(), 0.36f)
-        val bottomRight = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF0A0E1A.toInt() else 0xFFCBD5E1.toInt(), 0.68f)
-        holder.meshBackdropView.background = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(
-                ColorUtils.setAlphaComponent(topLeft, 162),
-                ColorUtils.setAlphaComponent(bottomRight, 188)
-            )
-        )
-        val d = context.resources.displayMetrics.density
-        // Sculpted Liquid Glass rounded-square pedestal directly behind each app icon
-        val iconGlassWell = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(
-                ColorUtils.setAlphaComponent(Color.WHITE, if (tokens.isDark) 58 else 155),
-                ColorUtils.setAlphaComponent(brand, if (tokens.isDark) 42 else 55),
-                ColorUtils.setAlphaComponent(Color.WHITE, if (tokens.isDark) 18 else 70)
-            )
-        ).apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 18f * d
-            setStroke((1.0f * d).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(Color.WHITE, if (tokens.isDark) 128 else 205))
+        val mesh = meshDrawableCache[cacheKey] ?: run {
+            val topLeft = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF202A42.toInt() else 0xFFEAF0F7.toInt(), 0.36f)
+            val bottomRight = ColorUtils.blendARGB(brand, if (tokens.isDark) 0xFF0A0E1A.toInt() else 0xFFCBD5E1.toInt(), 0.68f)
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(topLeft, 162),
+                    ColorUtils.setAlphaComponent(bottomRight, 188)
+                )
+            ).also { meshDrawableCache[cacheKey] = it }
         }
-        holder.iconHaloDisc.background = iconGlassWell
+        holder.meshBackdropView.background = mesh
+        val well = iconWellDrawableCache ?: run {
+            val d = context.resources.displayMetrics.density
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(Color.WHITE, if (tokens.isDark) 58 else 155),
+                    ColorUtils.setAlphaComponent(tokens.accentColor, if (tokens.isDark) 36 else 48),
+                    ColorUtils.setAlphaComponent(Color.WHITE, if (tokens.isDark) 18 else 70)
+                )
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 18f * d
+                setStroke((1.0f * d).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(Color.WHITE, if (tokens.isDark) 128 else 205))
+            }.also { iconWellDrawableCache = it }
+        }
+        holder.iconHaloDisc.background = well
     }
 
     class TileViewHolder(

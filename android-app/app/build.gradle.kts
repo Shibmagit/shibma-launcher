@@ -11,8 +11,8 @@ android {
         applicationId = "com.shibma.launcher"
         minSdk = 24
         targetSdk = 34
-        versionCode = 15
-        versionName = "2.3.0"
+        versionCode = 16
+        versionName = "2.4.0"
     }
 
     val ksPath = System.getenv("SIGNING_KEYSTORE_PATH")

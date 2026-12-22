@@ -40,6 +40,7 @@ import com.shibma.launcher.core.design.GlassSideDrawerHost
 import com.shibma.launcher.core.design.LiquidGlassBackdropView
 import com.shibma.launcher.core.design.LiquidGlassCardView
 import com.shibma.launcher.core.design.NavTabItem
+import com.shibma.launcher.core.design.RealGlassBackdropEngine
 import com.shibma.launcher.core.design.ShaderBackdropView
 import com.shibma.launcher.core.design.ShaderTheme
 import com.shibma.launcher.core.design.ThemeEngine
@@ -108,6 +109,7 @@ class HomeActivity : AppCompatActivity() {
 
     private lateinit var brandBadgeView: TextView
     private lateinit var weatherInlineView: TextView
+    private lateinit var headerRow: LinearLayout
     private lateinit var navCenterScroll: HorizontalScrollView
     private lateinit var headerSpacerView: View
     private lateinit var navCapsule: GlassSegmentedNavBar
@@ -170,6 +172,11 @@ class HomeActivity : AppCompatActivity() {
     private var selectedCategoryFilter: String = "ALL"
     private var searchFilter: String = ""
     private var decodedWallpaper: Bitmap? = null
+    private var cachedWallpaperKey: String = ""
+    private var cachedDominantColor: Int? = null
+    private var sharedGlassBackdropBmp: Bitmap? = null
+    private var sharedGlassBackdropKey: String = ""
+    private var isChromeIdleFaded = false
 
     private val navTabs = listOf(
         NavTabItem("HOME", "Home", TvIconKind.HOME),
@@ -181,6 +188,14 @@ class HomeActivity : AppCompatActivity() {
 
     private var caroBridgeServer: CaroBridgeServer? = null
     private val idleHandler = Handler(Looper.getMainLooper())
+    private val idleFadeRunnable = Runnable {
+        if (!isFinishing && prefs.isIdleChromeFadeEnabled() && !drawerHost.isOpen() && !GlassOsControlCenter.isOpen(rootFrame)) {
+            isChromeIdleFaded = true
+            bodyScroll.animate().alpha(0.18f).setDuration(600L).start()
+            headerRow.animate().alpha(0.28f).setDuration(600L).start()
+            glassOsRail.animate().alpha(0.20f).setDuration(600L).start()
+        }
+    }
     private val screensaverRunnable = Runnable {
         if (!isFinishing) {
             TvTransitions.startActivitySmooth(this, Intent(this, ScreensaverActivity::class.java))
@@ -233,6 +248,9 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (prefs.isAutoCleanRamOnHomeEnabled()) {
+            LowRamMonitor.trimCachesSilently()
+        }
         loadResolvedThemeAndPolicy()
         applyCurrentConfigurationToUi()
         reloadApps()
@@ -249,6 +267,7 @@ class HomeActivity : AppCompatActivity() {
         }
         if (::shaderBackdropView.isInitialized) shaderBackdropView.onPause()
         idleHandler.removeCallbacks(screensaverRunnable)
+        idleHandler.removeCallbacks(idleFadeRunnable)
         idleHandler.removeCallbacks(sleepTimerRunnable)
         holdToGrabRunnable?.let { idleHandler.removeCallbacks(it) }
         holdToGrabRunnable = null
@@ -269,6 +288,12 @@ class HomeActivity : AppCompatActivity() {
         dockAdapter?.shutdown()
         recentAdapter?.shutdown()
         gridAdapter?.shutdown()
+        dockAdapter?.clearDrawableCaches()
+        recentAdapter?.clearDrawableCaches()
+        gridAdapter?.clearDrawableCaches()
+        sharedGlassBackdropBmp?.recycle()
+        sharedGlassBackdropBmp = null
+        idleHandler.removeCallbacks(idleFadeRunnable)
         holdToGrabRunnable?.let { idleHandler.removeCallbacks(it) }
         ShibmaAirMouseAccessibilityService.foregroundHandler = null
         caroBridgeServer?.close()
@@ -348,7 +373,9 @@ class HomeActivity : AppCompatActivity() {
         if (::airMouseOverlay.isInitialized) {
             airMouseOverlay.onGenericPointerMove(ev)
         }
-        val hoverTargetRoot = (drawerHost.getActiveOverlay() as? ViewGroup) ?: contentLayer
+        val hoverTargetRoot = (rootFrame.findViewWithTag<View>("glass_os_control_center_overlay") as? ViewGroup)
+            ?: (drawerHost.getActiveOverlay() as? ViewGroup)
+            ?: contentLayer
         when (ev.actionMasked) {
             MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_ENTER -> {
                 val now = SystemClock.uptimeMillis()
@@ -464,14 +491,20 @@ class HomeActivity : AppCompatActivity() {
             cfg = cfg.copy(wallpaperStyle = WallpaperStyle.PHOTO_ALPINE_LAKE, backgroundDimAlpha = cfg.backgroundDimAlpha.coerceAtMost(0.28f))
         }
 
-        decodedWallpaper = WallpaperDecoder.decodeForTheme(
-            context = this,
-            config = cfg,
-            reqWidth = if (lowRamPolicy.enabled) 960 else 1280,
-            reqHeight = if (lowRamPolicy.enabled) 540 else 720
-        )
-        val domColor = decodedWallpaper?.let { WallpaperDecoder.extractDominantColor(it) }
-        tokens = ThemeEngine.resolve(cfg, wallpaperDominantColor = domColor, lowRamMode = lowRamPolicy.enabled)
+        val reqW = if (lowRamPolicy.enabled) 960 else 1280
+        val reqH = if (lowRamPolicy.enabled) 540 else 720
+        val wpKey = "${cfg.wallpaperStyle.name}|${cfg.customWallpaperUri.orEmpty()}|${reqW}x$reqH"
+        if (wpKey != cachedWallpaperKey) {
+            cachedWallpaperKey = wpKey
+            decodedWallpaper = WallpaperDecoder.decodeForTheme(
+                context = this,
+                config = cfg,
+                reqWidth = reqW,
+                reqHeight = reqH
+            )
+            cachedDominantColor = decodedWallpaper?.let { WallpaperDecoder.extractDominantColor(it) }
+        }
+        tokens = ThemeEngine.resolve(cfg, wallpaperDominantColor = cachedDominantColor, lowRamMode = lowRamPolicy.enabled)
     }
 
     private fun buildUi() {
@@ -522,7 +555,7 @@ class HomeActivity : AppCompatActivity() {
         }
 
         // 1. Floating Top Liquid Glass Chrome Row (Brand/Weather | Centered Nav Capsule | Clock & Control Center)
-        val headerRow = LinearLayout(this).apply {
+        headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             elevation = dp(18).toFloat()
@@ -928,7 +961,7 @@ class HomeActivity : AppCompatActivity() {
         contentLayer.addView(headerScrimView)
         contentLayer.addView(headerRow)
 
-        // Optional Glass OS floating vertical left Optical Liquid Glass icon rail
+        // Optional Glass OS floating vertical left Optical Liquid Glass icon rail (concentric pill geometry)
         glassOsRail = LiquidGlassCardView(this).apply {
             isFocusable = false
             isClickable = false
@@ -936,7 +969,7 @@ class HomeActivity : AppCompatActivity() {
             setCornerRadiusDp(28f)
             elevation = dp(20).toFloat()
             visibility = View.GONE
-            setPadding(dp(7), dp(10), dp(7), dp(10))
+            setPadding(dp(10), dp(12), dp(10), dp(12))
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1009,6 +1042,7 @@ class HomeActivity : AppCompatActivity() {
         rootFrame.addView(dragGhostCard)
 
         airMouseOverlay = AirMouseOverlayView(this).apply {
+            elevation = dp(80).toFloat()
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         rootFrame.addView(airMouseOverlay)
@@ -1103,7 +1137,7 @@ class HomeActivity : AppCompatActivity() {
         val glassOs = prefs.isGlassOsModeEnabled()
         val d = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * d).toInt()
-        bodyCol.setPadding(if (glassOs) dp(82) else dp(24), if (glassOs) dp(80) else dp(66), dp(24), dp(18))
+        bodyCol.setPadding(if (glassOs) dp(88) else dp(24), if (glassOs) dp(80) else dp(66), dp(24), dp(18))
 
         navCenterScroll.visibility = if (glassOs) View.GONE else View.VISIBLE
         headerSpacerView.visibility = if (glassOs) View.VISIBLE else View.GONE
@@ -1126,10 +1160,7 @@ class HomeActivity : AppCompatActivity() {
             glassOsDockShell.applyTheme(tokens, lowRamPolicy.enabled)
             glassOsDockShell.setGlassBodyAlpha(if (tokens.isDark) 96 else 160)
             glassOsDockShell.setPadding(dp(12), dp(8), dp(12), dp(8))
-            glassOsStatusPill.post { glassOsStatusPill.setBackdropSource(backdropView) }
-            glassOsRail.post { glassOsRail.setBackdropSource(backdropView) }
-            glassOsNowPlayingCard.post { glassOsNowPlayingCard.setBackdropSource(backdropView) }
-            glassOsDockShell.post { glassOsDockShell.setBackdropSource(backdropView) }
+            glassOsStatusPill.post { applySharedGlassBackdrop() }
             rebuildGlassOsStatusPill()
             rebuildGlassOsLeftRail()
             refreshGlassOsNowPlayingCard()
@@ -1342,7 +1373,7 @@ class HomeActivity : AppCompatActivity() {
                 isFocusable = true
                 isClickable = true
                 background = restBg
-                layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
                     if (idx < railItems.lastIndex) bottomMargin = dp(8)
                 }
                 addView(ImageView(this@HomeActivity).apply {
@@ -1351,7 +1382,7 @@ class HomeActivity : AppCompatActivity() {
                 })
                 setOnFocusChangeListener { v, hasFocus ->
                     v.background = if (hasFocus) focusBg else restBg
-                    v.animate().scaleX(if (hasFocus) 1.12f else 1f).scaleY(if (hasFocus) 1.12f else 1f).setDuration(110L).start()
+                    v.animate().scaleX(if (hasFocus) 1.05f else 1f).scaleY(if (hasFocus) 1.05f else 1f).setDuration(110L).start()
                 }
                 setOnClickListener { cb() }
             }
@@ -1602,6 +1633,17 @@ class HomeActivity : AppCompatActivity() {
                 onLaunchLiveTv = { launchLiveTv() },
                 onOpenInputsDrawer = { showInputsDrawer() },
                 onWithPin = { action -> launchWithPinIfNeeded(action) },
+                onRestartBridge = { startOrStopCaroBridge() },
+                onOverlayOpenChanged = { isOpen ->
+                    if (isOpen) {
+                        if (::shaderBackdropView.isInitialized) shaderBackdropView.onPause()
+                        if (::airMouseOverlay.isInitialized) {
+                            airMouseOverlay.bringToFront()
+                        }
+                    } else {
+                        if (::shaderBackdropView.isInitialized) shaderBackdropView.onResume()
+                    }
+                },
                 onPreferencesChanged = {
                     loadResolvedThemeAndPolicy()
                     applyCurrentConfigurationToUi()
@@ -1700,7 +1742,9 @@ class HomeActivity : AppCompatActivity() {
                 lastHoverDispatchMs = now
                 lastHoverRawX = winX
                 lastHoverRawY = winY
-                val hoverTargetRoot = (drawerHost.getActiveOverlay() as? ViewGroup) ?: contentLayer
+                val hoverTargetRoot = (rootFrame.findViewWithTag<View>("glass_os_control_center_overlay") as? ViewGroup)
+                    ?: (drawerHost.getActiveOverlay() as? ViewGroup)
+                    ?: contentLayer
                 hoveredView = TvHoverHitTester.updateHoverAtWindowPos(hoverTargetRoot, winX, winY, focusOverlay, hoveredView)
             }
         }
@@ -1993,8 +2037,48 @@ class HomeActivity : AppCompatActivity() {
         return null
     }
 
+    private fun applySharedGlassBackdrop() {
+        val wp = decodedWallpaper
+        if (wp == null || wp.isRecycled || tokens.lowRamMode) {
+            glassOsStatusPill.setPrecomputedFrostedBitmap(null, false)
+            glassOsRail.setPrecomputedFrostedBitmap(null, false)
+            glassOsNowPlayingCard.setPrecomputedFrostedBitmap(null, false)
+            glassOsDockShell.setPrecomputedFrostedBitmap(null, false)
+            return
+        }
+        val key = "$cachedWallpaperKey|${tokens.isDark}"
+        if (key != sharedGlassBackdropKey || sharedGlassBackdropBmp == null || sharedGlassBackdropBmp?.isRecycled == true) {
+            val prev = sharedGlassBackdropBmp
+            val scaled = Bitmap.createScaledBitmap(wp, 160, 90, true)
+            val blurTarget = if (scaled.config == Bitmap.Config.ARGB_8888) {
+                scaled
+            } else {
+                scaled.copy(Bitmap.Config.ARGB_8888, true).also { scaled.recycle() }
+            }
+            val blurred = RealGlassBackdropEngine.blurBitmapInPlace(this, blurTarget, 14f)
+            sharedGlassBackdropBmp = blurred
+            sharedGlassBackdropKey = key
+            if (prev != null && prev !== blurred) prev.recycle()
+        }
+        val shared = sharedGlassBackdropBmp
+        glassOsStatusPill.setPrecomputedFrostedBitmap(shared, takeOwnership = false)
+        glassOsRail.setPrecomputedFrostedBitmap(shared, takeOwnership = false)
+        glassOsNowPlayingCard.setPrecomputedFrostedBitmap(shared, takeOwnership = false)
+        glassOsDockShell.setPrecomputedFrostedBitmap(shared, takeOwnership = false)
+    }
+
     private fun resetScreensaverTimer() {
         idleHandler.removeCallbacks(screensaverRunnable)
+        idleHandler.removeCallbacks(idleFadeRunnable)
+        if (isChromeIdleFaded) {
+            isChromeIdleFaded = false
+            bodyScroll.animate().alpha(1f).setDuration(220L).start()
+            headerRow.animate().alpha(1f).setDuration(220L).start()
+            glassOsRail.animate().alpha(1f).setDuration(220L).start()
+        }
+        if (prefs.isIdleChromeFadeEnabled()) {
+            idleHandler.postDelayed(idleFadeRunnable, 18_000L)
+        }
         val mins = prefs.getScreensaverDelayMinutes()
         if (mins > 0) {
             idleHandler.postDelayed(screensaverRunnable, mins * 60_000L)

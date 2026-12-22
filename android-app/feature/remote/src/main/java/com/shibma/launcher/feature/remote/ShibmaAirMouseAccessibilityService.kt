@@ -50,7 +50,18 @@ class ShibmaAirMouseAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
 
-    fun isOwningCaroBridge(): Boolean = bridgeServer != null
+    fun isOwningCaroBridge(): Boolean = bridgeServer?.isAlive() == true
+
+    fun restartBridgeNow(): Boolean {
+        val p = prefs ?: return false
+        val port = p.getCaroBridgePort()
+        bridgeServer?.close()
+        bridgeServer = null
+        activeBridgePort = -1
+        if (!p.isCaroBridgeEnabled() || !p.isAirMouseEnabled()) return false
+        syncConfig()
+        return bridgeServer?.isAlive() == true
+    }
 
     fun syncConfig() {
         val p = prefs ?: return
@@ -76,8 +87,9 @@ class ShibmaAirMouseAccessibilityService : AccessibilityService() {
         )
 
         val port = p.getCaroBridgePort()
-        if (bridgeServer == null || activeBridgePort != port) {
-            bridgeServer?.close()
+        val existing = bridgeServer
+        if (existing == null || !existing.isAlive() || activeBridgePort != port) {
+            existing?.close()
             activeBridgePort = port
             bridgeServer = CaroBridgeServer(port) { pkt ->
                 handleGlobalPacket(pkt)

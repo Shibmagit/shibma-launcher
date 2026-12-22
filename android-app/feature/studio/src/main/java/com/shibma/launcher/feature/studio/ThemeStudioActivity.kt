@@ -1078,6 +1078,7 @@ class ThemeStudioActivity : AppCompatActivity() {
         sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Optional Weather", "Fetch current weather when online", prefs.showWeatherSection(), tokens, lowRam, TvIconKind.DISPLAY) { prefs.setShowWeatherSection(it) })
         sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Recently Opened Shelf", "Horizontal recent apps row", prefs.showRecentRow(), tokens, lowRam, TvIconKind.APPS_GRID) { prefs.setShowRecentRow(it) })
         sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Show Top Shelf Dock", "Keep favourite apps anchored at top", prefs.showDockSection(), tokens, lowRam, TvIconKind.STAR) { prefs.setShowDockSection(it) })
+        sectionContainer.addView(TvGlassUi.makeToggleRow(this, "Minimal Idle Fade", "Gently dims Home UI after 18s idle so your wallpaper shines", prefs.isIdleChromeFadeEnabled(), tokens, lowRam, TvIconKind.SCREENSAVER) { prefs.setIdleChromeFadeEnabled(it) })
 
         addHeading("Reset Home Options")
         sectionContainer.addView(
@@ -1241,6 +1242,20 @@ class ThemeStudioActivity : AppCompatActivity() {
             })
         }
         sectionContainer.addView(ramRow)
+
+        sectionContainer.addView(
+            TvGlassUi.makeToggleRow(
+                context = this,
+                title = "Auto-Clean RAM on Return Home",
+                subtitle = "Gently trims stale icon caches whenever returning from heavy apps",
+                initialChecked = prefs.isAutoCleanRamOnHomeEnabled(),
+                tokens = tokens,
+                lowRam = lowRam,
+                iconKind = TvIconKind.BOOST
+            ) { v ->
+                prefs.setAutoCleanRamOnHomeEnabled(v)
+            }
+        )
 
         sectionContainer.addView(
             TvGlassUi.makeToggleRow(

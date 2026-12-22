@@ -35,19 +35,24 @@ import com.shibma.launcher.core.design.ThemeTokens
 import com.shibma.launcher.core.design.TvIconKind
 import com.shibma.launcher.core.design.TvTransitions
 import com.shibma.launcher.core.design.TvVectorDrawable
+import com.shibma.launcher.core.system.AppDiscoveryRepository
 import com.shibma.launcher.core.system.AppEntry
 import com.shibma.launcher.core.system.DeviceInfoProvider
 import com.shibma.launcher.core.system.LauncherUpdateFlow
 import com.shibma.launcher.core.system.LowRamMonitor
 import com.shibma.launcher.core.system.ShibmaPrefs
 import com.shibma.launcher.core.system.StockLauncherGuard
+import com.shibma.launcher.core.system.TvInputEntry
 import com.shibma.launcher.feature.devicentre.DeviceCentreActivity
 import com.shibma.launcher.feature.devicentre.FileManagerActivity
 import com.shibma.launcher.feature.devicentre.PhoneCompanionActivity
+import com.shibma.launcher.feature.remote.CaroBridgeServer
 import com.shibma.launcher.feature.remote.InputSettingsActivity
+import com.shibma.launcher.feature.remote.ShibmaAirMouseAccessibilityService
 import com.shibma.launcher.feature.studio.ThemeStudioActivity
 import java.lang.ref.WeakReference
 import java.util.Calendar
+import java.util.concurrent.Executors
 
 /**
  * Full-screen Optical Liquid Glass Bento Control Center for Glass OS Mode.
@@ -58,15 +63,20 @@ import java.util.Calendar
 object GlassOsControlCenter {
 
     private const val OVERLAY_TAG = "glass_os_control_center_overlay"
+    private val bgExecutor = Executors.newSingleThreadExecutor()
     private var blockedLayerRef: WeakReference<ViewGroup>? = null
     private var savedFocusRef: WeakReference<View>? = null
     private var savedDescendantMode: Int = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+    private var onDismissCallback: (() -> Unit)? = null
 
     fun isOpen(rootFrame: FrameLayout): Boolean = rootFrame.findViewWithTag<View>(OVERLAY_TAG) != null
 
     fun dismiss(rootFrame: FrameLayout): Boolean {
         val existing = rootFrame.findViewWithTag<View>(OVERLAY_TAG) ?: return false
         restoreBackgroundFocus()
+        val cb = onDismissCallback
+        onDismissCallback = null
+        cb?.invoke()
         existing.animate().alpha(0f).setDuration(130L).withEndAction {
             rootFrame.removeView(existing)
         }.start()
@@ -95,12 +105,16 @@ object GlassOsControlCenter {
         onLaunchLiveTv: () -> Unit,
         onOpenInputsDrawer: () -> Unit,
         onWithPin: (() -> Unit) -> Unit,
+        onRestartBridge: () -> Unit = {},
+        onOverlayOpenChanged: (Boolean) -> Unit = {},
         onPreferencesChanged: () -> Unit
     ) {
         if (isOpen(rootFrame)) {
             dismiss(rootFrame)
             return
         }
+        onDismissCallback = { onOverlayOpenChanged(false) }
+        onOverlayOpenChanged(true)
 
         // Lock D-pad focus completely out of background Home tiles while Control Center is open
         savedFocusRef = WeakReference(activity.currentFocus)
@@ -113,18 +127,18 @@ object GlassOsControlCenter {
         fun dp(v: Int): Int = (v * d).toInt()
         val audio = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val net = DeviceInfoProvider.readNetworkSummary(activity)
-        val rawIp = DeviceInfoProvider.readLocalIpv4Address()
+        val rawIp = if (prefs.isHideIpEnabled()) "" else DeviceInfoProvider.readLocalIpv4Address()
         val btOn = runCatching {
             @Suppress("DEPRECATION")
             BluetoothAdapter.getDefaultAdapter()?.isEnabled == true
         }.getOrDefault(false)
         val memInitial = LowRamMonitor.readSnapshot(activity)
 
-        fun formatStatusLine(): String {
-            return if (prefs.isHideIpEnabled()) {
+        fun formatStatusLine(resolvedIp: String = rawIp): String {
+            return if (prefs.isHideIpEnabled() || resolvedIp.isBlank()) {
                 "${Build.MODEL} · $net"
             } else {
-                "${Build.MODEL} · $net ($rawIp)"
+                "${Build.MODEL} · $net ($resolvedIp)"
             }
         }
 
@@ -540,26 +554,66 @@ object GlassOsControlCenter {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        listOf("Live TV", "HDMI 1", "AV").forEachIndexed { idx, label ->
-            inputsChips.addView(TextView(activity).apply {
-                text = label
-                textSize = 13f
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(10).toFloat()
-                    setColor(
-                        if (idx == 0) ColorUtils.setAlphaComponent(glassTokens.accentColor, 185)
-                        else Color.argb(56, 255, 255, 255)
-                    )
-                    setStroke((0.8f * d).toInt().coerceAtLeast(1), Color.argb(72, 255, 255, 255))
+        fun renderInputChips(discovered: List<TvInputEntry>) {
+            inputsChips.removeAllViews()
+            val chipItems = ArrayList<Pair<String, () -> Unit>>()
+            chipItems.add("Live TV" to { close(); onLaunchLiveTv() })
+            discovered.take(2).forEach { inp ->
+                chipItems.add(inp.label.take(8) to {
+                    close()
+                    runCatching { activity.startActivity(inp.launchIntent) }
+                        .onFailure { Toast.makeText(activity, "Could not open ${inp.label}", Toast.LENGTH_SHORT).show() }
+                })
+            }
+            if (chipItems.size < 2) {
+                chipItems.add("Inputs" to { close(); onOpenInputsDrawer() })
+            }
+            chipItems.forEachIndexed { idx, (label, action) ->
+                inputsChips.addView(TextView(activity).apply {
+                    text = label
+                    textSize = 12.5f
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    includeFontPadding = false
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    isFocusable = true
+                    isClickable = true
+                    val restBg = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(10).toFloat()
+                        setColor(
+                            if (idx == 0) ColorUtils.setAlphaComponent(glassTokens.accentColor, 195)
+                            else Color.argb(60, 255, 255, 255)
+                        )
+                        setStroke((0.8f * d).toInt().coerceAtLeast(1), Color.argb(80, 255, 255, 255))
+                    }
+                    val focusBg = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(10).toFloat()
+                        setColor(ColorUtils.setAlphaComponent(glassTokens.accentColor, 240))
+                        setStroke((1.8f * d).toInt().coerceAtLeast(2), Color.WHITE)
+                    }
+                    background = restBg
+                    setOnFocusChangeListener { v, hasFocus -> v.background = if (hasFocus) focusBg else restBg }
+                    setOnClickListener { action() }
+                    layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                        if (idx < chipItems.lastIndex) marginEnd = dp(6)
+                    }
+                })
+            }
+        }
+        renderInputChips(emptyList())
+        bgExecutor.execute {
+            val found = runCatching { AppDiscoveryRepository(activity).discoverTvInputs() }.getOrDefault(emptyList())
+            val liveIp = DeviceInfoProvider.readLocalIpv4Address()
+            activity.runOnUiThread {
+                if (isOpen(rootFrame)) {
+                    if (found.isNotEmpty()) renderInputChips(found)
+                    statusLineView.text = formatStatusLine(liveIp)
                 }
-                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
-                    if (idx < 2) marginEnd = dp(6)
-                }
-            })
+            }
         }
         inputsCol.addView(inputsChips)
         inputsBox.addView(inputsCol)
@@ -609,14 +663,19 @@ object GlassOsControlCenter {
         val ramCol = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+            setPadding(dp(6), dp(4), dp(6), dp(4))
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        ramCol.addView(ramRing, LinearLayout.LayoutParams(dp(42), dp(42)).apply { bottomMargin = dp(4) })
+        ramCol.addView(ramRing, LinearLayout.LayoutParams(dp(40), dp(40)).apply { bottomMargin = dp(4) })
         ramLabel = TextView(activity).apply {
             text = "${memInitial.availableRamMb} MB free"
-            textSize = 13f
+            textSize = 12f
+            maxLines = 1
+            includeFontPadding = false
+            gravity = Gravity.CENTER_HORIZONTAL
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         ramCol.addView(ramLabel)
         ramTile.addView(ramCol)
@@ -634,18 +693,29 @@ object GlassOsControlCenter {
             LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
+                setPadding(dp(8), dp(4), dp(8), dp(4))
                 layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 addView(TextView(activity).apply {
                     text = upText
-                    textSize = 26f
+                    textSize = 25f
+                    maxLines = 1
+                    includeFontPadding = false
+                    gravity = Gravity.CENTER_HORIZONTAL
                     typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                     setTextColor(Color.WHITE)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 })
                 addView(TextView(activity).apply {
                     text = "uptime"
-                    textSize = 12.5f
+                    textSize = 12f
+                    maxLines = 1
+                    includeFontPadding = false
+                    gravity = Gravity.CENTER_HORIZONTAL
                     typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                     setTextColor(0xDCE2E8F0.toInt())
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(2)
+                    }
                 })
             }
         )
@@ -694,7 +764,7 @@ object GlassOsControlCenter {
         val hideIpPill = makeGlassBentoCard(activity, glassTokens, lowRam, cornerDp = 19f, bodyAlpha = 104, scale = 1.02f) {
             val next = !prefs.isHideIpEnabled()
             prefs.setHideIpEnabled(next)
-            statusLineView.text = formatStatusLine()
+            statusLineView.text = formatStatusLine(if (next) "" else DeviceInfoProvider.readLocalIpv4Address())
             ipPillLabel.text = if (next) "Show IP" else "Hide IP"
             Toast.makeText(activity, if (next) "IP address hidden" else "IP address visible", Toast.LENGTH_SHORT).show()
         }.apply {
@@ -719,6 +789,57 @@ object GlassOsControlCenter {
         ipRow.addView(ipPillLabel)
         hideIpPill.addView(ipRow)
         utilRow.addView(hideIpPill)
+
+        // #6 Live UDP Air Mouse Bridge status badge + 1-tap Restart Bridge
+        val bridgeDot = View(activity).apply {
+            val active = CaroBridgeServer.isAnyBridgeListening()
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (active) 0xFF34D399.toInt() else 0xFF94A3B8.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(7) }
+        }
+        lateinit var bridgeText: TextView
+        val bridgePill = makeGlassBentoCard(activity, glassTokens, lowRam, cornerDp = 19f, bodyAlpha = 104, scale = 1.02f) {
+            val a11y = ShibmaAirMouseAccessibilityService.instance
+            if (a11y != null) {
+                val ok = a11y.restartBridgeNow()
+                bridgeDot.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (ok) 0xFF34D399.toInt() else 0xFF94A3B8.toInt())
+                }
+                bridgeText.text = if (ok) "Mouse ON" else "Mouse OFF"
+                Toast.makeText(activity, if (ok) "Air Mouse bridge restarted" else "Enable Bridge in Remote settings", Toast.LENGTH_SHORT).show()
+            } else {
+                onRestartBridge()
+                val active = CaroBridgeServer.isAnyBridgeListening()
+                bridgeDot.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (active) 0xFF34D399.toInt() else 0xFF94A3B8.toInt())
+                }
+                bridgeText.text = if (active) "Mouse ON" else "Mouse OFF"
+                Toast.makeText(activity, if (active) "Air Mouse bridge restarted" else "Bridge is off (enable in Remote)", Toast.LENGTH_SHORT).show()
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) }
+            setPadding(dp(14), 0, dp(14), 0)
+        }
+        bridgeText = TextView(activity).apply {
+            text = if (CaroBridgeServer.isAnyBridgeListening()) "Mouse ON" else "Mouse OFF"
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        }
+        bridgePill.addView(
+            LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER)
+                addView(bridgeDot)
+                addView(bridgeText)
+            }
+        )
+        utilRow.addView(bridgePill)
 
         val actions = listOf(
             Triple("Ambient", TvIconKind.SCREENSAVER) { close(); TvTransitions.startActivitySmooth(activity, Intent(activity, ScreensaverActivity::class.java)) },

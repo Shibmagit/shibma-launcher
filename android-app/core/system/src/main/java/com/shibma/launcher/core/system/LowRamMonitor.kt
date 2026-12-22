@@ -182,6 +182,13 @@ object LowRamMonitor {
         return ((cachedKb / 1024f) + heapFreedMb).toInt().coerceAtLeast(1)
     }
 
+    /**
+     * Gentle cache trim used by optional "Auto-Clean RAM on Return Home" without stalling the UI thread.
+     */
+    fun trimCachesSilently() {
+        trimCaches(aggressive = false)
+    }
+
     fun getCachedBrandColor(packageName: String): Int? = brandColors[packageName]
 
     fun cacheBrandColor(packageName: String, color: Int) {
@@ -206,15 +213,26 @@ object LowRamMonitor {
     fun toBoundedBannerBitmap(drawable: Drawable, maxW: Int, maxH: Int): Bitmap {
         if (drawable is BitmapDrawable && drawable.bitmap != null) {
             val bmp = drawable.bitmap
-            if (bmp.width <= maxW && bmp.height <= maxH) {
-                return bmp
+            val scaled = if (bmp.width <= maxW && bmp.height <= maxH) {
+                bmp
+            } else {
+                val scale = minOf(maxW.toFloat() / bmp.width, maxH.toFloat() / bmp.height)
+                val tw = (bmp.width * scale).toInt().coerceAtLeast(1)
+                val th = (bmp.height * scale).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(bmp, tw, th, true)
             }
-            val scale = minOf(maxW.toFloat() / bmp.width, maxH.toFloat() / bmp.height)
-            val tw = (bmp.width * scale).toInt().coerceAtLeast(1)
-            val th = (bmp.height * scale).toInt().coerceAtLeast(1)
-            return Bitmap.createScaledBitmap(bmp, tw, th, true)
+            // Convert opaque banners to RGB_565 (50% less RAM than ARGB_8888 on 720p/1 GB boxes)
+            if (!scaled.hasAlpha() && scaled.config != Bitmap.Config.RGB_565) {
+                return runCatching { scaled.copy(Bitmap.Config.RGB_565, false) ?: scaled }.getOrDefault(scaled)
+            }
+            return scaled
         }
-        val out = Bitmap.createBitmap(maxW, maxH, Bitmap.Config.ARGB_8888)
+        val config = if (drawable.opacity == android.graphics.PixelFormat.OPAQUE) {
+            Bitmap.Config.RGB_565
+        } else {
+            Bitmap.Config.ARGB_8888
+        }
+        val out = Bitmap.createBitmap(maxW, maxH, config)
         val canvas = Canvas(out)
         drawable.setBounds(0, 0, canvas.width, canvas.height)
         drawable.draw(canvas)

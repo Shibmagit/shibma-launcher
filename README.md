@@ -41,7 +41,7 @@ Shibma Launcher gives your TV a clean, smooth glass home screen with animated ba
 
 ---
 
-## Main Features (`v2.2.0`)
+## Main Features (`v2.4.0`)
 
 - **Works on Almost Any TV or Box:** Runs smoothly on older **1 GB RAM / 720p** boxes all the way up to modern **4K Google TV**, **Nvidia Shield**, **Sony**, **TCL**, **Hisense**, **Xiaomi**, and **Fire TV** (sideload). Automatically adjusts its effects to match your TV's speed.
 - **Optional Glass OS Mode:** Toggle it on anytime inside **Theme Studio → Appearance** for a floating left icon rail, compact top-right status pill, centered Now Playing / Spotlight dock, muted pastel frosted app tiles, and a full-screen **Bento Control Center** (with clock, weather/sky mode, vertical volume slider, inputs, circular RAM ring, uptime, settings, and standby).

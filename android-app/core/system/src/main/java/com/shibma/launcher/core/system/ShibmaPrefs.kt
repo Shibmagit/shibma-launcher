@@ -111,6 +111,10 @@ class ShibmaPrefs(context: Context) {
     fun setGlassOsModeEnabled(v: Boolean) = prefs.edit().putBoolean("glass_os_mode_enabled", v).apply()
     fun isHideIpEnabled(): Boolean = prefs.getBoolean("hide_ip_enabled", false)
     fun setHideIpEnabled(v: Boolean) = prefs.edit().putBoolean("hide_ip_enabled", v).apply()
+    fun isAutoCleanRamOnHomeEnabled(): Boolean = prefs.getBoolean("auto_clean_ram_home", false)
+    fun setAutoCleanRamOnHomeEnabled(v: Boolean) = prefs.edit().putBoolean("auto_clean_ram_home", v).apply()
+    fun isIdleChromeFadeEnabled(): Boolean = prefs.getBoolean("idle_chrome_fade", false)
+    fun setIdleChromeFadeEnabled(v: Boolean) = prefs.edit().putBoolean("idle_chrome_fade", v).apply()
 
     // Weather (no hardcoded city — user searches globally via Open-Meteo Geocoding)
     fun getWeatherCity(): String = prefs.getString("weather_city", "") ?: ""
@@ -493,6 +497,7 @@ class ShibmaPrefs(context: Context) {
             .remove("dash_recent")
             .remove("dash_dock")
             .remove("hero_showcase_enabled")
+            .remove("idle_chrome_fade")
             .apply()
     }
 
@@ -512,6 +517,7 @@ class ShibmaPrefs(context: Context) {
     fun resetPerformanceSettings() {
         prefs.edit()
             .remove("low_ram_pref")
+            .remove("auto_clean_ram_home")
             .remove("auto_update_check")
             .remove("screensaver_delay_min")
             .remove("sleep_timer_min")

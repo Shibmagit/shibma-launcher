@@ -2,6 +2,26 @@
 
 All notable changes to **Shibma Launcher** are documented in this file.
 
+## [v2.4.0] — Resilient Air Mouse Bridge, Cursor Layering, Glass OS Fixes & Performance Overhaul
+
+### Fixed
+- **UDP Air Mouse Bridge Auto-Recovery (`CaroBridgeServer` + `ShibmaAirMouseAccessibilityService`):** Added `SO_REUSEADDR`, `isAlive()` health checks, and an automatic retry/rebind loop so transient Wi-Fi blips or socket resets never permanently kill the mouse listener thread.
+- **Air Mouse Cursor Above Control Center:** Raised `airMouseOverlay` elevation above `GlassOsControlCenter` (`80 dp` vs `48 dp`), called `bringToFront()` on open, and routed hover/click hit-testing to the active Control Center overlay.
+- **Left Sidebar Rail Concentric Pill Geometry:** Widened rail padding (`10 dp` sides / `12 dp` ends) with `36 dp` buttons and `1.05×` focus zoom so circular highlights never touch or clip against the rounded pill border.
+- **Control Center `uptime` & `RAM Free` Alignment:** Added inner horizontal padding, `maxLines = 1`, `includeFontPadding = false`, and explicit centered gravity so stats never drift left or overflow their tiles.
+
+### Performance & Memory Optimizations
+- **Wallpaper & Dominant Color Caching:** Skips redundant synchronous JPEG decoding and color extraction when returning Home with an unchanged wallpaper.
+- **Single Shared Glass Backdrop Blur:** Shares one `160×90` `ARGB_8888` blurred backdrop across all 4 Glass OS chrome panels (`takeOwnership = false`) and auto-pauses `ShaderBackdropView` while Control Center is open.
+- **`DiffUtil` & Cached Tile Drawables (`AppTileAdapter`):** Replaced full `notifyDataSetChanged()` calls on list/drag updates with `DiffUtil` and cached reusable mesh/icon-well `GradientDrawable`s per package.
+- **`RGB_565` Opaque Banners:** Halves banner bitmap memory on `720p` / `1 GB` RAM boxes, plus disables unfocused tile drop shadows on `LITE` tier.
+
+### Added
+- **Real `TvInputManager` Chips in Bento `INPUTS`:** Loads actual discovered TV/HDMI/AV inputs asynchronously into clickable Bento chips.
+- **Live Air Mouse Status Badge & 1-Tap `Restart Bridge`:** Green/gray dot pill in Control Center bottom bar shows live UDP bridge status and restarts it in one tap.
+- **Auto-Clean RAM on Return Home (Optional):** Toggle in **Theme Studio → Performance** to gently trim stale bitmap caches when returning from heavy apps.
+- **Minimal Idle Fade (Optional):** Toggle in **Theme Studio → Home Screen** to softly dim Home UI chrome after 18 seconds idle while keeping your scenic wallpaper visible.
+
 ## [v2.3.0] — Glass OS Liquid Glass Polish, Control Center Focus Lock & Hide IP Privacy
 
 ### Fixed & Improved
